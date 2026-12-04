@@ -23,3 +23,6 @@ e2e/node_modules/
 # fichiers générés par `next dev`
 frontend/AGENTS.md
 dashboard/AGENTS.md
+
+# Identifiants générés par le jeu de données (mots de passe individuels)
+*.local.json

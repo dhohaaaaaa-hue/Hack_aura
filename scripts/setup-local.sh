@@ -58,7 +58,8 @@ const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c
 const r = await c.query('select count(*)::int as n from \"User\"'); console.log(r.rows[0].n); await c.end();")
 if $RESET || [[ "$USERS" == "0" ]]; then
   say "Jeu de démonstration"
-  (cd backend && npm run db:seed)
+  (cd backend && SEED_ALLOW_RESET=$RESET npm run db:seed)
+  echo "Identifiants des comptes (un mot de passe aléatoire par compte) : backend/seed-accounts.local.json"
 else
   echo "La base contient déjà $USERS comptes : jeu de démonstration non rechargé (--reset pour le recharger)."
 fi

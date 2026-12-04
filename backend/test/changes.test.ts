@@ -29,8 +29,8 @@ async function approvedEvent(organizer: Agent, extra: Record<string, unknown> = 
     objectives: ['Vérifier les règles côté serveur.'],
     themes: ['Tests'],
     responsible: 'Dr. Amina Bouzid',
-    startDate: inDays(10),
-    endDate: inDays(11),
+    startDate: inDays(40),
+    endDate: inDays(41),
     location: 'Salle de test',
     budget: 10000,
     fees: { communicant: 1700, auditeur: 1500, etudiant: 500, personnel: 1000 },
@@ -112,10 +112,21 @@ describe('1 & 9. Connexion par matricule ou e-mail, profil lu en base', () => {
     expect(res.body.user.roles).toContain('evaluateur')
   })
 
-  it('la base impose : matricule pour un étudiant, e-mail pour le personnel', async () => {
-    await expect(prisma.user.create({ data: { role: 'STUDENT', email: 'sans.matricule@etu.dz', passwordHash: 'x', firstName: 'A', lastName: 'B' } })).rejects.toThrow()
-    await expect(prisma.user.create({ data: { role: 'TEACHER', matricule: '202412345678', passwordHash: 'x', firstName: 'A', lastName: 'B' } })).rejects.toThrow()
-    await expect(prisma.user.create({ data: { role: 'STUDENT', matricule: '2024123', passwordHash: 'x', firstName: 'A', lastName: 'B' } })).rejects.toThrow()
+  it('la base impose : format du matricule selon le profil, e-mail pour le personnel', async () => {
+    const base = { passwordHash: 'x', firstName: 'A', lastName: 'B' }
+    // Étudiant : année + 8 chiffres
+    await expect(prisma.user.create({ data: { ...base, role: 'STUDENT', matricule: 'ENS12345678' } })).rejects.toThrow()
+    await expect(prisma.user.create({ data: { ...base, role: 'STUDENT', matricule: '2024123' } })).rejects.toThrow()
+    await expect(prisma.user.create({ data: { ...base, role: 'STUDENT', matricule: '302412345678' } })).rejects.toThrow()
+    // Personnel : préfixe + 8 chiffres, e-mail obligatoire
+    await expect(prisma.user.create({ data: { ...base, role: 'TEACHER', matricule: '202412345678', email: 'x1@univ.dz' } })).rejects.toThrow()
+    await expect(prisma.user.create({ data: { ...base, role: 'TEACHER', matricule: 'ENS99999998' } })).rejects.toThrow()
+    // Unicité
+    const taken = (await prisma.user.findFirstOrThrow({ where: { role: 'TEACHER' } })).matricule
+    await expect(prisma.user.create({ data: { ...base, role: 'TEACHER', matricule: taken, email: 'x2@univ.dz' } })).rejects.toThrow()
+    // Cas valides
+    const ok = await prisma.user.create({ data: { ...base, role: 'TEACHER', matricule: 'ENS99999997', email: 'x3@univ.dz' } })
+    await prisma.user.delete({ where: { id: ok.id } })
   })
 
   it('le jeu de démonstration contient des étudiants avec matricule', async () => {

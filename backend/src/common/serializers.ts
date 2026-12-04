@@ -47,6 +47,16 @@ export const eventStatusUi: Record<EventStatus, string> = {
   CHANGES_REQUESTED: 'a_corriger',
 }
 
+/** Libellés des états du dossier, tels qu'affichés à l'organisateur et sur la fiche PDF. */
+export const eventStatusLabel: Record<EventStatus, string> = {
+  DRAFT: 'Brouillon',
+  PENDING_N2: 'Soumise — en attente du doyen',
+  PENDING_N3: 'En attente du rectorat',
+  APPROVED: 'Validée et publiée',
+  REJECTED: 'Refusée',
+  CHANGES_REQUESTED: 'À corriger',
+}
+
 export const categoryUi: Record<ParticipantCategory, string> = {
   PRESENTER: 'communicant',
   LISTENER: 'auditeur',
@@ -85,14 +95,14 @@ export const recommendationFromUi: Record<string, Recommendation> = {
   refuse: 'REJECT',
 }
 
-const levelUi: Record<ValidationLevel, string> = {
+export const levelUi: Record<ValidationLevel, string> = {
   ORGANIZER: 'Organisateur',
   N1_DEPARTMENT: 'Chef de département (N1)',
   N4_LAB: 'Directeur de laboratoire',
   N2_FACULTY: 'Doyen (N2)',
   N3_RECTORATE: 'Rectorat (N3)',
 }
-const actionUi: Record<ValidationAction, string> = {
+export const actionUi: Record<ValidationAction, string> = {
   CREATE: 'Création',
   UPDATE: 'Modification',
   SUBMIT: 'Soumission',
@@ -235,6 +245,12 @@ export function serializeEvent(ev: EventWithAll, opts: { admin: boolean; permiss
     budgetAllocated: num(ev.budgetAllocated),
     budgetCode: ev.budgetCode ?? undefined,
     resourcesNote: ev.resourcesNote ?? undefined,
+    budgetLines: (Array.isArray(ev.budgetLines) ? ev.budgetLines : []) as Array<{ category: string; label: string; amount: number }>,
+    submittedAt: ev.submittedAt?.toISOString(),
+    rejectionReason:
+      ev.status === 'REJECTED' || ev.status === 'CHANGES_REQUESTED'
+        ? ([...ev.validations].reverse().find((v) => v.action === 'REJECT' || v.action === 'REQUEST_CHANGES')?.comment ?? undefined)
+        : undefined,
     documents: ev.attachments.map((d) => d.name),
     attachments: ev.attachments,
     organizerId: ev.organizerId,
@@ -414,6 +430,7 @@ export const registrationInclude = {
   transactions: { orderBy: { createdAt: 'desc' } },
   attendances: { orderBy: { checkedInAt: 'asc' } },
   documents: true,
+  user: { select: { matricule: true } },
   event: { select: { id: true, title: true, slug: true, startDate: true, endDate: true, endTime: true, timezone: true } },
 } satisfies Prisma.RegistrationInclude
 
@@ -429,6 +446,7 @@ export function serializeRegistration(r: RegistrationWithAll, opts: { includeQr:
     eventId: r.eventId,
     eventTitle: r.event.title,
     participantName: `${r.firstName} ${r.lastName}`,
+    matricule: r.user?.matricule ?? undefined,
     firstName: r.firstName,
     lastName: r.lastName,
     email: r.email,
@@ -465,6 +483,7 @@ export function serializeRegistration(r: RegistrationWithAll, opts: { includeQr:
     attended: r.attendances.length > 0,
     attendedAt: firstAttendance ? firstAttendance.checkedInAt.toISOString() : undefined,
     attendanceDays: r.attendances.map((a) => day(a.day)),
+    attendanceMethod: firstAttendance?.method,
     documents: { receipt: doc('RECEIPT'), badge: doc('BADGE'), certificate: doc('CERTIFICATE') },
     certificate: {
       availableAt: eventEndsAt(r.event).toISOString(),

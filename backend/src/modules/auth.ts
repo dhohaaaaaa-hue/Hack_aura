@@ -22,6 +22,7 @@ import { audit } from '../common/audit.js'
 import { badRequest, conflict, forbidden, HttpError } from '../common/errors.js'
 import { route } from '../common/http.js'
 import { notify } from '../common/notify.js'
+import { uniqueMatricule, STAFF_MATRICULE_RE } from '../common/matricule.js'
 import { prisma } from '../common/prisma.js'
 import { config } from '../config.js'
 
@@ -49,15 +50,16 @@ const resetRequestLimiter = rateLimit({
 const roleTitles: Record<UiRole, string> = {
   admin: 'Administrateur',
   organisateur: 'Organisateur',
-  directeur_labo: 'Directeur de laboratoire (N4)',
-  chef_departement: 'Chef de département (N1)',
-  doyen: 'Doyen – Niveau N2',
-  rectorat: 'Rectorat – Niveau N3',
-  president_comite: 'Président du comité scientifique',
-  evaluateur: 'Évaluateur scientifique',
+  directeur_labo: 'Directeur de laboratoire',
+  chef_departement: 'Chef de département',
+  doyen: 'Doyen',
+  rectorat: 'Président du rectorat',
+  president_comite: 'Président scientifique',
+  evaluateur: 'Évaluateur',
   auteur: 'Auteur',
   participant: 'Participant',
   agent_ats: 'Agent ATS',
+  service_manifestations: 'Service des manifestations',
 }
 
 export async function profile(userId: string, activeRole: UiRole) {
@@ -89,9 +91,13 @@ export async function profile(userId: string, activeRole: UiRole) {
   }
 }
 
-/** Identifiant de connexion : matricule (étudiants) ou e-mail (personnel et comptes externes). */
-export function parseIdentifier(raw: string): { kind: 'matricule'; value: string } | { kind: 'email'; value: string } {
+/**
+ * Identifiant de connexion : matricule étudiant (12 chiffres), e-mail (personnel et comptes externes)
+ * ou matricule du personnel (ENS/ATS/EXT/ADM + 8 chiffres).
+ */
+export function parseIdentifier(raw: string): { kind: 'matricule'; value: string } | { kind: 'email'; value: string } | { kind: 'staff'; value: string } {
   const v = raw.trim()
+  if (STAFF_MATRICULE_RE.test(v.toUpperCase())) return { kind: 'staff', value: v.toUpperCase() }
   if (v.includes('@')) {
     const email = v.toLowerCase()
     if (!z.string().email().safeParse(email).success) throw badRequest('Adresse e-mail invalide.', { field: 'identifier' })
@@ -135,18 +141,18 @@ route(
   async ({ req, res, body }) => {
     const id = parseIdentifier((body.identifier ?? body.email)!)
     const user =
-      id.kind === 'matricule'
-        ? await prisma.user.findUnique({ where: { matricule: id.value } })
-        : await prisma.user.findUnique({ where: { email: id.value } })
+      id.kind === 'email'
+        ? await prisma.user.findUnique({ where: { email: id.value } })
+        : await prisma.user.findUnique({ where: { matricule: id.value } })
     // Comparaison effectuée même si l'utilisateur n'existe pas (pas de fuite par le temps de réponse).
     const ok = await verifyPassword(body.password, user?.passwordHash ?? DUMMY_HASH)
-    const generic = id.kind === 'matricule' ? 'Matricule ou mot de passe incorrect.' : 'Adresse e-mail ou mot de passe incorrect.'
+    const generic = id.kind === 'email' ? 'Adresse e-mail ou mot de passe incorrect.' : 'Matricule ou mot de passe incorrect.'
     if (!user || !ok || !user.isActive) throw new HttpError(401, 'INVALID_CREDENTIALS', generic)
     // Chaque profil a son identifiant : matricule pour les étudiants, e-mail pour le personnel.
     if (id.kind === 'email' && user.role === 'STUDENT') {
       throw new HttpError(401, 'USE_MATRICULE', 'Les étudiants se connectent avec leur matricule.')
     }
-    if (id.kind === 'matricule' && user.role !== 'STUDENT') {
+    if ((id.kind === 'matricule' && user.role !== 'STUDENT') || (id.kind === 'staff' && user.role === 'STUDENT')) {
       throw new HttpError(401, 'INVALID_CREDENTIALS', generic)
     }
     const roles = await availableUiRoles(user.id)
@@ -229,6 +235,7 @@ route(
     const user = await prisma.user.create({
       data: {
         role: 'EXTERNAL',
+        matricule: await uniqueMatricule('EXTERNAL', async (m) => !!(await prisma.user.findUnique({ where: { matricule: m } }))),
         email: body.email,
         affiliation: body.institution,
         passwordHash: await hashPassword(body.password),

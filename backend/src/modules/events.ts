@@ -6,13 +6,16 @@ import { z } from 'zod'
 import { fullName, hasRole, requireRole, type AuthContext } from '../common/auth.js'
 import { audit } from '../common/audit.js'
 import { randomCode, slugify } from '../common/codes.js'
-import { badRequest, conflict, forbidden, notFound, unprocessable } from '../common/errors.js'
+import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } from '../common/errors.js'
+import { canSubmitBefore, latestSubmissionDate, localToday } from '../common/event-time.js'
+import { fmtDate, fmtRange, proposalPdf } from '../common/pdf.js'
 import { paginate, paged, paginationQuery, route } from '../common/http.js'
 import { notify, notifyMany } from '../common/notify.js'
 import {
   canManageEvent,
   canViewEventFile,
   isDeanOf,
+  isEventsOffice,
   isRectorate,
   loadEventOr404,
   visibleEventsWhere,
@@ -21,8 +24,12 @@ import { prisma } from '../common/prisma.js'
 import {
   categoryFromUi,
   eventInclude,
+  actionUi,
+  categoryLabel as categoryLabelFr,
+  eventStatusLabel,
   eventStatusUi,
   eventTypeFromLabel,
+  levelUi,
   serializeEvent,
   type EventWithAll,
 } from '../common/serializers.js'
@@ -35,6 +42,46 @@ const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format
 const optDate = z.union([dateStr, z.literal('')]).optional().transform((v) => (v ? new Date(`${v}T00:00:00Z`) : undefined))
 
 const EVENT_TYPES = Object.keys(eventTypeFromLabel)
+
+/** Postes du budget détaillé de la proposition. */
+export const BUDGET_CATEGORIES = [
+  'Hébergement',
+  'Restauration',
+  'Transport',
+  'Honoraires et conférenciers',
+  'Impression et communication',
+  'Logistique et matériel',
+  'Autre',
+] as const
+
+const budgetLine = z.object({
+  category: z.enum(BUDGET_CATEGORIES),
+  label: z.string().trim().min(2, 'Libellé du poste : 2 caractères minimum.').max(200),
+  amount: z.coerce.number().min(0).max(1e10),
+})
+
+/** Budget total : somme du budget détaillé s'il est renseigné, sinon le montant global saisi. */
+export function budgetTotal(body: { budget: number; budgetLines?: Array<{ amount: number }> }) {
+  return body.budgetLines?.length ? Math.round(body.budgetLines.reduce((s, l) => s + l.amount, 0) * 100) / 100 : body.budget
+}
+
+/**
+ * Règle de l'établissement : une proposition est soumise AU MOINS un mois avant le début de la manifestation
+ * (ex. début le 10 février 2027 → soumission au plus tard le 10 janvier 2027). Vérifié à chaque soumission.
+ */
+export function assertSubmissionWindow(startDate: string, tz = 'Africa/Algiers', now = new Date()) {
+  const today = localToday(tz, now)
+  if (canSubmitBefore(startDate, today)) return
+  const latest = latestSubmissionDate(startDate)
+  throw new HttpError(
+    422,
+    'SUBMISSION_TOO_LATE',
+    `Soumission impossible : une proposition doit être soumise au moins un mois avant le début de la manifestation. ` +
+      `Pour un début le ${fmtDate(startDate)}, la date limite de soumission était le ${fmtDate(latest)}. ` +
+      `Reportez la date de début ou contactez le service des manifestations.`,
+    { field: 'startDate', latestSubmissionDate: latest, today },
+  )
+}
 
 export const DEFAULT_CRITERIA = [
   { key: 'pertinence', label: 'Pertinence scientifique', weight: 30, maxScore: 5 },
@@ -66,7 +113,8 @@ const eventBody = z
     submissionDeadline: z.union([dateStr, z.literal('')]).optional(),
     notificationDate: z.union([dateStr, z.literal('')]).optional(),
     registrationDeadline: z.union([dateStr, z.literal('')]).optional(),
-    budget: z.coerce.number().positive('Budget prévisionnel positif requis.').max(1e10),
+    budget: z.coerce.number().min(0).max(1e10).default(0),
+    budgetLines: z.array(budgetLine).max(50).optional(),
     contactEmail: z.string().trim().email().optional(),
     isInternational: z.boolean().optional(),
     cover: z.string().max(300).optional(),
@@ -87,6 +135,12 @@ const eventBody = z
     if (v.endDate < v.startDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'La date de fin doit suivre la date de début.' })
     if (v.submissionDeadline && v.submissionDeadline >= v.startDate)
       ctx.addIssue({ code: 'custom', path: ['submissionDeadline'], message: 'La date limite doit précéder le début de la manifestation.' })
+    if (budgetTotal(v) <= 0)
+      ctx.addIssue(
+        v.budgetLines?.length
+          ? { code: 'custom', path: ['budgetLines'], message: 'Le budget détaillé doit avoir un total positif.' }
+          : { code: 'custom', path: ['budget'], message: 'Budget prévisionnel positif requis.' },
+      )
   })
 
 type EventBody = z.infer<typeof eventBody>
@@ -121,6 +175,7 @@ export async function permissionsFor(auth: AuthContext | null, ev: EventWithAll)
     isCommitteeMember: !!member,
     canManageAttendance: ev.status === 'APPROVED' && (manage || hasRole(auth, 'ATS_AGENT')),
     canGiveOpinion: ['PENDING_N2', 'PENDING_N3'].includes(ev.status) && opinionLevel(auth, ev) !== null,
+    canDownloadProposal: canDownloadProposal(auth, ev),
   }
 }
 
@@ -299,6 +354,7 @@ route(
     const facultyId = effectiveLab?.facultyId ?? body.facultyId ?? auth.user.facultyId
     if (!facultyId) throw badRequest('Indiquez le laboratoire ou la faculté de rattachement.')
     const type = (eventTypeFromLabel[body.type] ?? body.type) as EventType
+    if (body.submit) assertSubmissionWindow(body.startDate)
     const status: EventStatus = body.submit ? 'PENDING_N2' : 'DRAFT'
     const ev = await prisma.$transaction(async (tx) => {
       const created = await tx.event.create({
@@ -323,7 +379,9 @@ route(
           departmentId: body.departmentId ?? effectiveLab?.departmentId ?? auth.user.departmentId,
           laboratoryId: effectiveLab?.id,
           laboratoryOther: body.laboratoryOther || null,
-          budgetRequested: body.budget,
+          budgetRequested: budgetTotal(body),
+          budgetLines: body.budgetLines ?? [],
+          submittedAt: body.submit ? new Date() : null,
           status,
           organizingCommittee: body.organizingCommittee ?? [],
           program: body.program ?? [],
@@ -341,7 +399,7 @@ route(
       })
       if (body.submit) {
         await tx.eventValidation.create({
-          data: { eventId: created.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: 'DRAFT', toStatus: 'PENDING_N2', actorId: auth.user.id, comment: 'Dossier transmis au Décanat pour validation N2.' },
+          data: { eventId: created.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: 'DRAFT', toStatus: 'PENDING_N2', actorId: auth.user.id, comment: 'Proposition soumise : transmise au doyen pour validation.' },
         })
       }
       await audit({ actorId: auth.user.id, action: body.submit ? 'event.create_submit' : 'event.create', entity: 'event', entityId: created.id, ip: req.ip }, tx)
@@ -368,7 +426,9 @@ route(
     if (!canManageEvent(auth, ev)) throw forbidden()
     if (['PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw conflict('Le dossier est en cours de validation : modification impossible.')
     const approved = ev.status === 'APPROVED'
-    if (approved && Number(ev.budgetRequested) !== body.budget) {
+    // Soumission demandée avec la modification : la règle du délai est vérifiée AVANT d'enregistrer.
+    if (body.submit && !approved) assertSubmissionWindow(body.startDate, ev.timezone)
+    if (approved && Number(ev.budgetRequested) !== budgetTotal(body)) {
       throw conflict('Le budget d’une manifestation validée ne peut plus être modifié (budget arrêté par le Rectorat).')
     }
     const lab = await resolveLaboratory(body)
@@ -393,7 +453,8 @@ route(
           laboratoryId: approved ? undefined : body.laboratoryOther ? null : (lab?.id ?? ev.laboratoryId),
           laboratoryOther: approved ? undefined : body.laboratoryOther || (lab ? null : ev.laboratoryOther),
           facultyId: approved ? undefined : (lab?.facultyId ?? ev.facultyId),
-          budgetRequested: approved ? undefined : body.budget,
+          budgetRequested: approved ? undefined : budgetTotal(body),
+          budgetLines: approved || !body.budgetLines ? undefined : body.budgetLines,
           organizingCommittee: body.organizingCommittee,
           program: body.program,
           speakers: body.speakers,
@@ -433,23 +494,43 @@ route(
   },
 )
 
+/**
+ * Soumission : le doyen (N2) est saisi pour décision ; le Rectorat et le Service des manifestations
+ * sont informés (consultation seule : la décision N3 n'est ouverte qu'après l'avis favorable du doyen).
+ */
 async function notifySubmitted(eventId: string, actor: AuthContext) {
-  const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId } })
-  const deans = await prisma.userRole.findMany({ where: { role: 'DEAN', facultyId: ev.facultyId } })
+  const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: { faculty: true } })
+  const [deans, observers] = await Promise.all([
+    prisma.userRole.findMany({ where: { role: 'DEAN', facultyId: ev.facultyId } }),
+    prisma.userRole.findMany({ where: { role: { in: ['RECTORATE', 'EVENTS_OFFICE'] } } }),
+  ])
+  const who = fullName(actor.user)
+  const dates = ev.startDate.getTime() === ev.endDate.getTime() ? fmtDate(ev.startDate) : `du ${fmtDate(ev.startDate)} au ${fmtDate(ev.endDate)}`
+  const href = `/espace/manifestations/${ev.id}`
   await notifyMany([
     ...deans.map((d) => ({
       userId: d.userId,
+      eventId: ev.id,
       type: 'event.submitted',
-      title: 'Nouvelle demande de validation (N2)',
-      body: `« ${ev.title} » a été soumise par ${fullName(actor.user)} et attend l’avis de la faculté.`,
-      href: `/espace/manifestations/${ev.id}`,
+      title: 'Nouvelle proposition à valider',
+      body: `« ${ev.title} » (${dates}) a été soumise par ${who}. Examinez la proposition, le budget et les pièces jointes, puis acceptez-la ou refusez-la avec un motif.`,
+      href,
+    })),
+    ...[...new Set(observers.map((o) => o.userId))].map((userId) => ({
+      userId,
+      eventId: ev.id,
+      type: 'event.submitted.info',
+      title: 'Nouvelle proposition soumise (pour information)',
+      body: `« ${ev.title} » (${dates}, ${ev.faculty.name}) a été soumise par ${who}. Elle est en attente de l’avis du doyen ; aucune décision n’est attendue de votre part à ce stade.`,
+      href,
     })),
     {
       userId: ev.organizerId,
+      eventId: ev.id,
       type: 'event.submitted',
-      title: 'Proposition transmise',
-      body: `« ${ev.title} » est en attente de validation par le Décanat (N2).`,
-      href: `/espace/manifestations/${ev.id}`,
+      title: 'Proposition soumise',
+      body: `« ${ev.title} » a bien été soumise le ${fmtDate(new Date())}. Elle est en attente de validation par le doyen.`,
+      href,
     },
   ])
 }
@@ -458,11 +539,12 @@ async function submitEvent(auth: AuthContext, id: string, ip?: string) {
   const ev = await loadEventOr404(id)
   if (!canManageEvent(auth, ev)) throw forbidden()
   if (!['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].includes(ev.status)) throw conflict('Ce dossier a déjà été soumis.')
+  assertSubmissionWindow(ev.startDate.toISOString().slice(0, 10), ev.timezone)
   // Transition conditionnelle (évite une double soumission concurrente)
-  const res = await prisma.event.updateMany({ where: { id: ev.id, status: ev.status }, data: { status: 'PENDING_N2' } })
+  const res = await prisma.event.updateMany({ where: { id: ev.id, status: ev.status }, data: { status: 'PENDING_N2', submittedAt: new Date() } })
   if (res.count !== 1) throw conflict('Le statut du dossier a changé, rechargez la page.')
   await prisma.eventValidation.create({
-    data: { eventId: ev.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: ev.status, toStatus: 'PENDING_N2', actorId: auth.user.id, comment: 'Dossier transmis au Décanat pour validation N2.' },
+    data: { eventId: ev.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: ev.status, toStatus: 'PENDING_N2', actorId: auth.user.id, comment: 'Proposition soumise : transmise au doyen pour validation.' },
   })
   await audit({ actorId: auth.user.id, action: 'event.submit', entity: 'event', entityId: ev.id, ip })
   await notifySubmitted(ev.id, auth)
@@ -558,6 +640,7 @@ route(
     const actionLabel = { APPROVE: 'validée', REJECT: 'refusée', REQUEST_CHANGES: 'renvoyée pour corrections' }[action]
     await notify({
       userId: ev.organizerId,
+      eventId: ev.id,
       type: `event.${action.toLowerCase()}`,
       title: `Votre proposition a été ${actionLabel} — ${levelLabel}`,
       body:
@@ -571,21 +654,37 @@ route(
       await notifyMany(
         rect.map((r) => ({
           userId: r.userId,
+          eventId: ev.id,
           type: 'event.pending_n3',
-          title: 'Demande validée par la faculté — validation N3 attendue',
-          body: `« ${ev.title} » a reçu l’avis favorable du Décanat et attend la validation finale et l’attribution du budget.`,
+          title: 'Validation finale demandée',
+          body: `« ${ev.title} » a été acceptée par le doyen. Votre validation finale (budget alloué et code budgétaire) est maintenant attendue.`,
           href: `/espace/manifestations/${ev.id}`,
         })),
       )
     }
     if (toStatus === 'APPROVED') {
-      await notify({
-        userId: ev.organizerId,
-        type: 'event.published',
-        title: 'Manifestation publiée',
-        body: `La page publique de « ${ev.title} » est désormais accessible.`,
-        href: `/manifestations/${ev.slug}`,
+      // Confirmation à l'organisateur et aux parties prenantes (doyen, Service des manifestations)
+      const stakeholders = await prisma.userRole.findMany({
+        where: { OR: [{ role: 'DEAN', facultyId: ev.facultyId }, { role: 'EVENTS_OFFICE' }], userId: { not: ev.organizerId } },
       })
+      await notifyMany([
+        {
+          userId: ev.organizerId,
+          eventId: ev.id,
+          type: 'event.published',
+          title: 'Manifestation validée et publiée',
+          body: `« ${ev.title} » a reçu la validation finale du Rectorat. Elle est publiée sur la page d’accueil et dans la liste des manifestations.`,
+          href: `/manifestations/${ev.slug}`,
+        },
+        ...[...new Set(stakeholders.map((x) => x.userId))].map((userId) => ({
+          userId,
+          eventId: ev.id,
+          type: 'event.published',
+          title: 'Manifestation validée et publiée',
+          body: `« ${ev.title} » a reçu la validation finale du Rectorat (code budgétaire ${budgetCode}).`,
+          href: `/manifestations/${ev.slug}`,
+        })),
+      ])
     }
     return respondEvent(auth, ev.id)
   },
@@ -627,6 +726,7 @@ route(
     await audit({ actorId: auth.user.id, action: 'event.opinion', entity: 'event', entityId: ev.id, metadata: { level, opinion: body.opinion }, ip: req.ip })
     await notify({
       userId: ev.organizerId,
+      eventId: ev.id,
       type: 'event.opinion',
       title: `${label} — ${ev.title}`,
       body: body.comment || `${label} versé au dossier.`,
@@ -789,5 +889,69 @@ route(
     if (!canManageEvent(auth, ev) || ['PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw forbidden()
     await prisma.eventDocument.deleteMany({ where: { id: params.docId, eventId: ev.id } })
     return respondEvent(auth, ev.id)
+  },
+)
+
+/** Organisateur, doyen de la faculté, Rectorat, service des manifestations, chef du département concerné. */
+export function canDownloadProposal(auth: AuthContext | null, ev: { id: string; organizerId: string; laboratoryId: string | null; facultyId: string; departmentId: string | null; status: EventStatus }) {
+  if (!auth) return false
+  if (canManageEvent(auth, ev)) return true
+  if (ev.status === 'DRAFT') return false
+  return isDeanOf(auth, ev) || isRectorate(auth) || isEventsOffice(auth) || auth.scopes.some((s) => s.role === 'DEPARTMENT_HEAD' && !!ev.departmentId && s.departmentId === ev.departmentId)
+}
+
+route(
+  eventsRouter,
+  '/events',
+  {
+    method: 'get',
+    path: '/:id/proposal.pdf',
+    tags: ['M1 · Manifestations'],
+    summary: 'Fiche de proposition (PDF imprimable) : informations, budget détaillé, informations administratives',
+    auth: true,
+    produces: 'pdf',
+  },
+  async ({ auth, params, res }) => {
+    const ev = await loadFull(params.id)
+    if (!canDownloadProposal(auth, ev)) throw forbidden()
+    const organizer = await prisma.user.findUniqueOrThrow({ where: { id: ev.organizerId }, select: { firstName: true, lastName: true, title: true, matricule: true, email: true } })
+    const lines = (Array.isArray(ev.budgetLines) ? ev.budgetLines : []) as Array<{ category: string; label: string; amount: number }>
+    const pdf = await proposalPdf({
+      reference: `PM-${ev.startDate.getUTCFullYear()}-${ev.id.slice(-6).toUpperCase()}`,
+      statusLabel: eventStatusLabel[ev.status],
+      title: ev.title,
+      titleEn: ev.titleEn,
+      type: Object.entries(eventTypeFromLabel).find(([, v]) => v === ev.type)?.[0] ?? ev.type,
+      dates: fmtRange(ev.startDate, ev.endDate),
+      location: ev.location,
+      isInternational: ev.isInternational,
+      organizer: fullName(organizer),
+      organizerMatricule: organizer.matricule,
+      organizerEmail: organizer.email,
+      responsible: ev.responsibleName,
+      structure: ev.laboratory ? `${ev.laboratory.name} (${ev.laboratory.acronym})` : (ev.laboratoryOther ?? '—'),
+      faculty: ev.faculty.name,
+      department: ev.department?.name,
+      contactEmail: ev.contactEmail,
+      description: ev.description,
+      objectives: ev.objectives,
+      themes: ev.themes.map((t) => t.name),
+      submissionDeadline: ev.submissionDeadline,
+      registrationDeadline: ev.registrationDeadline,
+      submittedAt: ev.submittedAt,
+      budgetLines: lines.map((l) => ({ ...l, amount: Number(l.amount) })),
+      budgetTotal: Number(ev.budgetRequested),
+      budgetAllocated: ev.budgetAllocated != null ? Number(ev.budgetAllocated) : null,
+      budgetCode: ev.budgetCode,
+      fees: ev.fees.map((f) => ({ label: categoryLabelFr[f.category], amount: Number(f.amount) })),
+      attachments: ev.attachments.map((a) => a.name),
+      history: ev.validations.map((v) => ({ at: v.createdAt, actor: fullName(v.actor), level: levelUi[v.level], action: actionUi[v.action], comment: v.comment })),
+      generatedAt: new Date(),
+    })
+    await audit({ actorId: auth!.user.id, action: 'event.proposal_pdf', entity: 'event', entityId: ev.id })
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', contentDisposition(`proposition-${ev.slug}.pdf`, true))
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(pdf)
   },
 )

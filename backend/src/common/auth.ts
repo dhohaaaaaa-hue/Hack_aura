@@ -22,6 +22,7 @@ export const UI_ROLES = [
   'auteur',
   'participant',
   'agent_ats',
+  'service_manifestations',
 ] as const
 export type UiRole = (typeof UI_ROLES)[number]
 
@@ -34,6 +35,7 @@ const GLOBAL_TO_UI: Record<RoleCode, UiRole> = {
   RECTORATE: 'rectorat',
   ATS_AGENT: 'agent_ats',
   PARTICIPANT: 'participant',
+  EVENTS_OFFICE: 'service_manifestations',
 }
 
 /** Profil principal (table User) → rôle d'interface par défaut et rôle global impliqué. */
@@ -47,6 +49,7 @@ export const ACCOUNT_UI_ROLE: Record<AccountRole, UiRole | null> = {
   DEPARTMENT_N1: 'chef_departement',
   EXTERNAL: null, // espace choisi selon les rôles par manifestation (évaluateur, auteur, participant)
   ADMIN: 'admin',
+  EVENTS_OFFICE: 'service_manifestations',
 }
 export const ACCOUNT_ROLE_CODE: Record<AccountRole, RoleCode> = {
   STUDENT: 'PARTICIPANT',
@@ -58,6 +61,7 @@ export const ACCOUNT_ROLE_CODE: Record<AccountRole, RoleCode> = {
   DEPARTMENT_N1: 'DEPARTMENT_HEAD',
   EXTERNAL: 'PARTICIPANT',
   ADMIN: 'ADMIN',
+  EVENTS_OFFICE: 'EVENTS_OFFICE',
 }
 export const ACCOUNT_ROLE_LABEL: Record<AccountRole, string> = {
   STUDENT: 'Étudiant',
@@ -69,6 +73,7 @@ export const ACCOUNT_ROLE_LABEL: Record<AccountRole, string> = {
   DEPARTMENT_N1: 'Chef de département (N1)',
   EXTERNAL: 'Externe',
   ADMIN: 'Administrateur',
+  EVENTS_OFFICE: 'Service des manifestations',
 }
 
 /** Matricule étudiant : année sur 4 chiffres suivie de 8 chiffres. */
@@ -141,6 +146,7 @@ const PRIORITY: UiRole[] = [
   'president_comite',
   'evaluateur',
   'agent_ats',
+  'service_manifestations',
   'auteur',
   'participant',
   'admin',

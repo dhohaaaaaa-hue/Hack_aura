@@ -38,6 +38,8 @@ export async function sendMail(to: string, subject: string, text: string): Promi
 export interface NotifyInput {
   userId?: string | null
   email?: string | null
+  /** Manifestation concernée */
+  eventId?: string | null
   type: string
   title: string
   body: string
@@ -55,6 +57,7 @@ export async function notify(input: NotifyInput, db: Db = prisma) {
     data: {
       userId: input.userId ?? null,
       email,
+      eventId: input.eventId ?? null,
       type: input.type,
       title: input.title,
       body: input.body,

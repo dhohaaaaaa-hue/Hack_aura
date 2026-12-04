@@ -94,6 +94,7 @@ enum RoleCode {
   RECTORATE // N3 — rectorat
   ATS_AGENT // A3 — personnel ATS (accueil, présence)
   PARTICIPANT // A1 — participant / doctorant / externe
+  EVENTS_OFFICE // Service des manifestations : informé des propositions, consultation seule
 }
 
 /// Profil principal d'un compte, lu en base à la connexion (jamais fourni par le navigateur).
@@ -107,13 +108,15 @@ enum AccountRole {
   DEPARTMENT_N1 // chef de département
   EXTERNAL // auteur, évaluateur ou participant extérieur
   ADMIN
+  EVENTS_OFFICE // Service des manifestations (consultation seule)
 }
 
 model User {
   id             String      @id @default(cuid())
   role           AccountRole @default(EXTERNAL)
-  /// Matricule étudiant : année (4 chiffres) + 8 chiffres. Obligatoire pour un étudiant.
-  matricule      String?     @unique
+  /// Matricule unique de chaque compte. Étudiant : année (4 chiffres) + 8 chiffres.
+  /// Autres comptes : préfixe (ENS, ATS, EXT, ADM) + 8 chiffres. Format vérifié en base.
+  matricule      String      @unique
   /// Obligatoire pour le personnel et les comptes externes.
   email          String?     @unique
   passwordHash   String
@@ -251,6 +254,10 @@ model Event {
   endTime              String      @default("18:00")
   timezone             String      @default("Africa/Algiers")
   budgetRequested      Decimal     @db.Decimal(14, 2)
+  /// Budget détaillé : [{ label, category, amount }] ; budgetRequested en est la somme quand il est renseigné.
+  budgetLines          Json        @default("[]")
+  /// Date de la dernière soumission au circuit de validation.
+  submittedAt          DateTime?
   budgetAllocated      Decimal?    @db.Decimal(14, 2) // validé par N3
   budgetCode           String?     @unique // attribué par N3
   resourcesNote        String? // ressources indiquées par N2
@@ -282,6 +289,7 @@ model Event {
   registrations Registration[]
   documentsGenerated GeneratedDocument[]
   attachments   EventDocument[]
+  notifications Notification[]
   accommodations Accommodation[]
   proceedings   Proceedings?
   archiveDeposits ArchiveDeposit[]
@@ -739,6 +747,9 @@ model Notification {
   userId      String?
   user        User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
   email       String?
+  /// Manifestation concernée (null pour les notifications de compte).
+  eventId     String?
+  event       Event?      @relation(fields: [eventId], references: [id], onDelete: SetNull)
   type        String
   title       String
   body        String
@@ -748,6 +759,7 @@ model Notification {
   createdAt   DateTime    @default(now())
 
   @@index([userId, readAt])
+  @@index([eventId])
 }
 
 model AuditLog {

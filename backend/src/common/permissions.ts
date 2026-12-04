@@ -23,6 +23,9 @@ export function isDeanOf(auth: AuthContext | null, ev: EventScope) {
 
 export const isRectorate = (auth: AuthContext | null) => hasRole(auth, 'RECTORATE')
 
+/** Service des manifestations : consulte les dossiers soumis, sans pouvoir de décision. */
+export const isEventsOffice = (auth: AuthContext | null) => hasRole(auth, 'EVENTS_OFFICE')
+
 export function isDepartmentHeadOf(auth: AuthContext | null, ev: EventScope) {
   return !!auth && scopeIds(auth, 'DEPARTMENT_HEAD').some((s) => s.departmentId && s.departmentId === ev.departmentId)
 }
@@ -31,7 +34,7 @@ export function isDepartmentHeadOf(auth: AuthContext | null, ev: EventScope) {
 export async function canViewEventFile(auth: AuthContext | null, ev: EventScope) {
   if (!auth) return false
   if (canManageEvent(auth, ev)) return true
-  if (ev.status !== 'DRAFT' && (isDeanOf(auth, ev) || isRectorate(auth) || isDepartmentHeadOf(auth, ev))) return true
+  if (ev.status !== 'DRAFT' && (isDeanOf(auth, ev) || isRectorate(auth) || isDepartmentHeadOf(auth, ev) || isEventsOffice(auth))) return true
   if (ev.status === 'APPROVED' && hasRole(auth, 'ATS_AGENT')) return true
   const member = await prisma.committeeMember.findUnique({ where: { eventId_userId: { eventId: ev.id, userId: auth.user.id } } })
   return !!member && ev.status === 'APPROVED'
@@ -45,7 +48,7 @@ export function visibleEventsWhere(auth: AuthContext): Prisma.EventWhereInput {
   for (const s of scopeIds(auth, 'DEAN')) if (s.facultyId) or.push({ facultyId: s.facultyId, status: { not: 'DRAFT' } })
   for (const s of scopeIds(auth, 'DEPARTMENT_HEAD'))
     if (s.departmentId) or.push({ departmentId: s.departmentId, status: { not: 'DRAFT' } })
-  if (auth.roles.has('RECTORATE')) or.push({ status: { not: 'DRAFT' } })
+  if (auth.roles.has('RECTORATE') || auth.roles.has('EVENTS_OFFICE')) or.push({ status: { not: 'DRAFT' } })
   return { OR: or }
 }
 

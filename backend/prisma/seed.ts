@@ -4,13 +4,17 @@
  *  - un comité de 6 membres dont 2 externes,
  *  - 12 soumissions provenant de 3 établissements différents (affectées automatiquement, double aveugle),
  *  - 30 participants inscrits répartis sur les 3 catégories (communicant, auditeur, étudiant),
- *  - comptes de démonstration pour chaque profil (mot de passe : demo1234).
- * Le script est idempotent : il vide les tables puis recrée l'ensemble.
+ *  - un compte par profil (12 profils + service des manifestations), chacun avec son matricule unique et son
+ *    mot de passe aléatoire, listés dans seed-accounts.local.json (jamais dans l'interface).
+ * Le script vide les tables puis recrée l'ensemble : il refuse de s'exécuter sur une base qui contient déjà
+ * des comptes, sauf SEED_ALLOW_RESET=true (ne jamais le faire sur une base de production).
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import PDFDocument from 'pdfkit'
-import { hashPassword } from '../src/common/auth.js'
+import crypto from 'node:crypto'
+import { ACCOUNT_ROLE_LABEL, hashPassword } from '../src/common/auth.js'
+import { randomMatricule } from '../src/common/matricule.js'
 import { anonymizePdf } from '../src/common/pdf.js'
 import { prisma } from '../src/common/prisma.js'
 import { saveFile } from '../src/common/storage.js'
@@ -21,7 +25,22 @@ import { DEFAULT_CRITERIA } from '../src/modules/events.js'
 import { ensureDocuments } from '../src/modules/payments.js'
 import { weightedScore } from '../src/modules/submissions.js'
 
-const PASSWORD = 'demo1234'
+/**
+ * Mots de passe des comptes du jeu de données :
+ * - par défaut, un mot de passe aléatoire DIFFÉRENT par compte, écrit dans `seed-accounts.local.json`
+ *   (fichier local ignoré par Git, jamais affiché dans l'interface) ;
+ * - SEED_PASSWORD=… impose un mot de passe commun (tests automatisés, répétition de la démo).
+ */
+const FIXED_PASSWORD = process.env.SEED_PASSWORD || null
+const CREDENTIALS_FILE = path.resolve(process.env.SEED_CREDENTIALS_FILE ?? 'seed-accounts.local.json')
+function newPassword() {
+  if (FIXED_PASSWORD) return FIXED_PASSWORD
+  // 10 caractères sans ambiguïté + 2 chiffres : respecte la politique (lettre + chiffre, 8 min.)
+  const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ'
+  const pick = (alphabet: string, n: number) => Array.from(crypto.randomBytes(n), (b) => alphabet[b % alphabet.length]).join('')
+  return `${pick(letters, 4)}-${pick(letters, 4)}-${pick('23456789', 2)}`
+}
+const credentials: Array<{ ordre: number; profil: string; nom: string; identifiant: string; matricule: string; motDePasse: string }> = []
 const d = (s: string) => new Date(`${s}T00:00:00Z`)
 const daysFromNow = (n: number) => {
   const x = new Date()
@@ -66,10 +85,32 @@ function manuscript(title: string, authors: string[], affiliation: string, abstr
   })
 }
 
+/** Budget détaillé réaliste : répartition par poste dont la somme égale exactement le total demandé. */
+function budgetSplit(total: number) {
+  const parts: Array<[string, string, number]> = [
+    ['Hébergement', 'Hébergement des conférenciers invités et membres externes', 0.3],
+    ['Restauration', 'Pauses café et déjeuners', 0.25],
+    ['Transport', 'Billets d’avion et navettes', 0.15],
+    ['Honoraires et conférenciers', 'Conférences plénières', 0.1],
+    ['Impression et communication', 'Affiches, programmes, badges et actes', 0.08],
+    ['Logistique et matériel', 'Sonorisation, traduction et matériel', 0.12],
+  ]
+  const lines = parts.map(([category, label, r]) => ({ category, label, amount: Math.round((total * r) / 1000) * 1000 }))
+  lines[lines.length - 1].amount += total - lines.reduce((a, l) => a + l.amount, 0)
+  return lines
+}
+
 async function main() {
+  // Garde-fou : le jeu de données VIDE toutes les tables. Jamais sur une base qui contient déjà des comptes
+  // (base de production Neon par exemple), sauf demande explicite.
+  const existing = await prisma.user.count()
+  if (existing > 0 && process.env.SEED_ALLOW_RESET !== 'true') {
+    console.error(`✗ La base contient déjà ${existing} compte(s). Le jeu de données effacerait toutes les tables.`)
+    console.error('  Relancez avec SEED_ALLOW_RESET=true uniquement sur une base de développement ou de test.')
+    process.exit(2)
+  }
   console.log('→ Réinitialisation de la base…')
   await reset()
-  const passwordHash = await hashPassword(PASSWORD)
 
   // ───────── Référentiel ─────────
   const ubma = await prisma.institution.create({ data: { name: 'Université Badji Mokhtar – Annaba', acronym: 'UBMA', city: 'Annaba', isHost: true } })
@@ -101,7 +142,7 @@ async function main() {
   const lrs = await lab('Laboratoire Réseaux et Systèmes', 'LRS', fsi.id, depInfo.id, 'Cybersécurité & réseaux', 33)
 
   // ───────── Utilisateurs ─────────
-  type U = { email?: string; matricule?: string; account?: AccountRole; affiliation?: string; first: string; last: string; title?: string; position?: string; inst: string; fac?: string; dep?: string; lab?: string; roles: Array<{ role: RoleCode; facultyId?: string; departmentId?: string; laboratoryId?: string }>; expertise?: string[] }
+  type U = { persona?: string; email?: string; matricule?: string; account?: AccountRole; affiliation?: string; first: string; last: string; title?: string; position?: string; inst: string; fac?: string; dep?: string; lab?: string; roles: Array<{ role: RoleCode; facultyId?: string; departmentId?: string; laboratoryId?: string }>; expertise?: string[] }
   // Profil principal (lu en base à la connexion) déduit du rôle global le plus élevé, sauf indication contraire.
   const ROLE_TO_ACCOUNT: Array<[RoleCode, AccountRole]> = [
     ['ADMIN', 'ADMIN'],
@@ -112,15 +153,35 @@ async function main() {
     ['ORGANIZER', 'TEACHER'],
     ['ATS_AGENT', 'ATS'],
   ]
+  /** Les 12 profils demandés, plus le service des manifestations : un compte dédié chacun. */
+  const PERSONAS = ['Organisateur', 'Directeur de laboratoire', 'Chef de département', 'Doyen', 'Président du rectorat', 'Président scientifique', 'Évaluateur', 'Évaluatrice externe', 'Auteur externe', 'Étudiant', 'Agent ATS', 'Administrateur', 'Service des manifestations']
   const accountOf = (u: U): AccountRole => u.account ?? ROLE_TO_ACCOUNT.find(([r]) => u.roles.some((x) => x.role === r))?.[1] ?? 'EXTERNAL'
-  const mk = (u: U) =>
-    prisma.user.create({
+  const usedMatricules = new Set<string>()
+  const freshMatricule = (role: AccountRole) => {
+    let m = randomMatricule(role)
+    while (usedMatricules.has(m)) m = randomMatricule(role)
+    return m
+  }
+  const mk = async (u: U) => {
+    const role = accountOf(u)
+    const matricule = u.matricule ?? freshMatricule(role)
+    usedMatricules.add(matricule)
+    const password = newPassword()
+    credentials.push({
+      ordre: u.persona ? PERSONAS.indexOf(u.persona) : 99,
+      profil: u.persona ?? ACCOUNT_ROLE_LABEL[role],
+      nom: `${u.title ? `${u.title} ` : ''}${u.first} ${u.last}`,
+      identifiant: role === 'STUDENT' ? matricule : u.email!,
+      matricule,
+      motDePasse: password,
+    })
+    return prisma.user.create({
       data: {
-        role: accountOf(u),
-        matricule: u.matricule,
+        role,
+        matricule,
         affiliation: u.affiliation,
         email: u.email,
-        passwordHash,
+        passwordHash: await hashPassword(password),
         firstName: u.first,
         lastName: u.last,
         title: u.title,
@@ -133,28 +194,31 @@ async function main() {
         roles: { create: u.roles },
       },
     })
+  }
 
-  const organizer = await mk({ email: 'a.bouzid@univ-annaba.dz', first: 'Amina', last: 'Bouzid', title: 'Dr.', position: 'Organisatrice — Maître de conférences', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'ORGANIZER' }] })
-  const labDirector = await mk({ email: 'n.farah@univ-annaba.dz', first: 'Nabil', last: 'Farah', title: 'Pr.', position: 'Directeur du LRI (N4)', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: lri.id }], expertise: ['Optimisation', 'Recherche opérationnelle'] })
-  const deptHead = await mk({ email: 'chef.info@univ-annaba.dz', first: 'Hocine', last: 'Djellab', title: 'Dr.', position: 'Chef du département d’Informatique (N1)', inst: ubma.id, fac: fsi.id, dep: depInfo.id, roles: [{ role: 'DEPARTMENT_HEAD', departmentId: depInfo.id }] })
-  const dean = await mk({ email: 'doyen.fsi@univ-annaba.dz', first: 'Samir', last: 'Boukhalfa', title: 'Pr.', position: 'Doyen de la FSI (N2)', inst: ubma.id, fac: fsi.id, roles: [{ role: 'DEAN', facultyId: fsi.id }] })
+  const organizer = await mk({ persona: 'Organisateur', email: 'a.bouzid@univ-annaba.dz', first: 'Amina', last: 'Bouzid', title: 'Dr.', position: 'Organisatrice — Maître de conférences', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'ORGANIZER' }] })
+  const labDirector = await mk({ persona: 'Directeur de laboratoire', email: 'n.farah@univ-annaba.dz', first: 'Nabil', last: 'Farah', title: 'Pr.', position: 'Directeur du LRI (N4)', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: lri.id }], expertise: ['Optimisation', 'Recherche opérationnelle'] })
+  const deptHead = await mk({ persona: 'Chef de département', email: 'chef.info@univ-annaba.dz', first: 'Hocine', last: 'Djellab', title: 'Dr.', position: 'Chef du département d’Informatique (N1)', inst: ubma.id, fac: fsi.id, dep: depInfo.id, roles: [{ role: 'DEPARTMENT_HEAD', departmentId: depInfo.id }] })
+  const dean = await mk({ persona: 'Doyen', email: 'doyen.fsi@univ-annaba.dz', first: 'Samir', last: 'Boukhalfa', title: 'Pr.', position: 'Doyen de la FSI (N2)', inst: ubma.id, fac: fsi.id, roles: [{ role: 'DEAN', facultyId: fsi.id }] })
   await mk({ email: 'doyen.fs@univ-annaba.dz', first: 'Fatima', last: 'Zerrouki', title: 'Pr.', position: 'Doyenne de la Faculté des Sciences (N2)', inst: ubma.id, fac: fs_.id, roles: [{ role: 'DEAN', facultyId: fs_.id }] })
-  const rectorate = await mk({ email: 'vrpg@univ-annaba.dz', first: 'Mohamed', last: 'Laouar', title: 'Pr.', position: 'Vice-Recteur PG & Recherche (N3)', inst: ubma.id, roles: [{ role: 'RECTORATE' }] })
-  const ats = await mk({ email: 'n.belaid@univ-annaba.dz', first: 'Nesrine', last: 'Belaid', title: 'Mme', position: 'Agent ATS — Accueil', inst: ubma.id, roles: [{ role: 'ATS_AGENT' }] })
-  await mk({ email: 'admin@univ-annaba.dz', first: 'Admin', last: 'Plateforme', position: 'Administrateur', inst: ubma.id, roles: [{ role: 'ADMIN' }] })
+  const rectorate = await mk({ persona: 'Président du rectorat', email: 'vrpg@univ-annaba.dz', first: 'Mohamed', last: 'Laouar', title: 'Pr.', position: 'Vice-Recteur PG & Recherche (N3)', inst: ubma.id, roles: [{ role: 'RECTORATE' }] })
+  const ats = await mk({ persona: 'Agent ATS', email: 'n.belaid@univ-annaba.dz', first: 'Nesrine', last: 'Belaid', title: 'Mme', position: 'Agent ATS — Accueil', inst: ubma.id, roles: [{ role: 'ATS_AGENT' }] })
+  // Service des manifestations : reçoit les propositions soumises, consultation seule (aucune décision)
+  await mk({ persona: 'Service des manifestations', account: 'EVENTS_OFFICE', email: 'service.manifestations@univ-annaba.dz', first: 'Karim', last: 'Ouchene', title: 'M.', position: 'Service des manifestations scientifiques — Vice-Rectorat PG', inst: ubma.id, roles: [{ role: 'EVENTS_OFFICE' }] })
+  await mk({ persona: 'Administrateur', email: 'admin@univ-annaba.dz', first: 'Admin', last: 'Plateforme', position: 'Administrateur', inst: ubma.id, roles: [{ role: 'ADMIN' }] })
 
   // Comité scientifique CIIA 2027 : 6 membres dont 2 externes (Lyon, Sfax)
-  const president = await mk({ email: 'k.benmerzoug@univ-annaba.dz', first: 'Karima', last: 'Benmerzoug', title: 'Pr.', position: 'Professeure — LRI', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'ORGANIZER' }], expertise: ['Apprentissage profond', 'TALN'] })
-  const hamdi = await mk({ email: 'r.hamdi@univ-annaba.dz', first: 'Rachid', last: 'Hamdi', title: 'Dr.', position: 'Maître de conférences — LRS', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lrs.id, roles: [{ role: 'ORGANIZER' }], expertise: ['Sécurité', 'Réseaux'] })
+  const president = await mk({ persona: 'Président scientifique', email: 'k.benmerzoug@univ-annaba.dz', first: 'Karima', last: 'Benmerzoug', title: 'Pr.', position: 'Professeure — LRI', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'ORGANIZER' }], expertise: ['Apprentissage profond', 'TALN'] })
+  const hamdi = await mk({ persona: 'Évaluateur', email: 'r.hamdi@univ-annaba.dz', first: 'Rachid', last: 'Hamdi', title: 'Dr.', position: 'Maître de conférences — LRS', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lrs.id, roles: [{ role: 'ORGANIZER' }], expertise: ['Sécurité', 'Réseaux'] })
   const mansouri = await mk({ email: 'l.mansouri@univ-annaba.dz', first: 'Leila', last: 'Mansouri', title: 'Dr.', position: 'Maître de conférences — LabGED', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: labged.id, roles: [{ role: 'ORGANIZER' }], expertise: ['Vision par ordinateur'] })
-  const laurent = await mk({ email: 's.laurent@univ-lyon.fr', first: 'Sophie', last: 'Laurent', title: 'Dr.', position: 'Chercheuse — membre externe', inst: lyon.id, roles: [{ role: 'PARTICIPANT' }], expertise: ['IA explicable', 'Imagerie médicale'] })
+  const laurent = await mk({ persona: 'Évaluatrice externe', email: 's.laurent@univ-lyon.fr', first: 'Sophie', last: 'Laurent', title: 'Dr.', position: 'Chercheuse — membre externe', inst: lyon.id, roles: [{ role: 'PARTICIPANT' }], expertise: ['IA explicable', 'Imagerie médicale'] })
   const chaouch = await mk({ email: 'a.chaouch@usf.tn', first: 'Ahmed', last: 'Chaouch', title: 'Pr.', position: 'Professeur — membre externe', inst: sfax.id, roles: [{ role: 'PARTICIPANT' }], expertise: ['Vision embarquée'] })
 
   // Auteurs externes (3 établissements au total : UBMA, Guelma, USTHB)
-  const author = await mk({ email: 'w.mansouri@univ-guelma.dz', first: 'Walid', last: 'Mansouri', title: 'Dr.', position: 'Auteur — Université de Guelma', inst: guelma.id, roles: [{ role: 'PARTICIPANT' }] })
+  const author = await mk({ persona: 'Auteur externe', email: 'w.mansouri@univ-guelma.dz', first: 'Walid', last: 'Mansouri', title: 'Dr.', position: 'Auteur — Université de Guelma', inst: guelma.id, roles: [{ role: 'PARTICIPANT' }] })
   const authorUsthb = await mk({ email: 'l.kechiche@usthb.dz', first: 'Lyes', last: 'Kechiche', title: 'Pr.', position: 'Auteur — USTHB', inst: usthb.id, roles: [{ role: 'PARTICIPANT' }] })
   // Étudiant de démonstration : connexion par matricule (année 2023 + 8 chiffres)
-  const participant = await mk({ account: 'STUDENT', matricule: '202300471826', email: 'y.merabet@univ-annaba.dz', first: 'Yacine', last: 'Merabet', title: 'M.', position: 'Doctorant — LRI', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'PARTICIPANT' }] })
+  const participant = await mk({ persona: 'Étudiant', account: 'STUDENT', matricule: '202300471826', email: 'y.merabet@univ-annaba.dz', first: 'Yacine', last: 'Merabet', title: 'M.', position: 'Doctorant — LRI', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'PARTICIPANT' }] })
   await mk({ email: 'm.zeghdoudi@univ-annaba.dz', first: 'Mourad', last: 'Zeghdoudi', title: 'Pr.', position: 'Directeur du LSELM (N4)', inst: ubma.id, fac: fsi.id, dep: depElec.id, lab: lselm.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: lselm.id }, { role: 'ORGANIZER' }] })
   const aouissi = await mk({ email: 'y.aouissi@univ-annaba.dz', first: 'Yasmina', last: 'Aouissi', title: 'Pr.', position: 'Directrice du LabGED (N4)', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: labged.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: labged.id }, { role: 'ORGANIZER' }] })
   const saidi = await mk({ email: 'd.saidi@univ-annaba.dz', first: 'Djamel', last: 'Saidi', title: 'Pr.', position: 'Directeur du LPR (N4)', inst: ubma.id, fac: fs_.id, dep: depPhys.id, lab: lpr.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: lpr.id }, { role: 'ORGANIZER' }] })
@@ -168,7 +232,7 @@ async function main() {
     { fac: fs_.id, dep: depPhys.id, label: 'Département de Physique' },
     { fac: fs_.id, dep: depBio.id, label: 'Département de Biologie' },
   ]
-  const usedMatricules = new Set(['202300471826'])
+  usedMatricules.add('202300471826')
   const studentUsers: Array<{ id: string; firstName: string; lastName: string; email: string | null; matricule: string | null }> = []
   for (let i = 0; i < studentFirst.length; i++) {
     let matricule = ''
@@ -260,6 +324,7 @@ async function main() {
       departmentId: depInfo.id,
       laboratoryId: lri.id,
       budgetRequested: 2400000,
+      budgetLines: budgetSplit(2400000),
       budgetAllocated: 2200000,
       budgetCode: 'BUD-2027-CIIA01',
       resourcesNote: 'Auditorium réservé, 2 salles de sessions parallèles, appui logistique du service des relations extérieures.',
@@ -332,6 +397,7 @@ async function main() {
       departmentId: depInfo.id,
       laboratoryId: lri.id,
       budgetRequested: 650000,
+      budgetLines: budgetSplit(650000),
       budgetAllocated: 600000,
       budgetCode: 'BUD-2026-JSI026',
       status: 'APPROVED',
@@ -382,6 +448,7 @@ async function main() {
       departmentId: depElec.id,
       laboratoryId: lselm.id,
       budgetRequested: 980000,
+      budgetLines: budgetSplit(980000),
       resourcesNote: 'Salle des conférences de la FSI disponible ; prise en charge de 3 conférenciers invités.',
       status: 'PENDING_N3',
       submissionDeadline: d('2027-02-15'),
@@ -417,6 +484,7 @@ async function main() {
       departmentId: depInfo.id,
       laboratoryId: lrs.id,
       budgetRequested: 420000,
+      budgetLines: budgetSplit(420000),
       status: 'PENDING_N2',
       submissionDeadline: d('2026-12-20'),
       organizingCommittee: ['M. Islem Ghanem'],
@@ -444,6 +512,7 @@ async function main() {
       departmentId: depInfo.id,
       laboratoryId: labged.id,
       budgetRequested: 300000,
+      budgetLines: budgetSplit(300000),
       status: 'CHANGES_REQUESTED',
       submissionDeadline: d('2027-03-30'),
     },
@@ -473,6 +542,7 @@ async function main() {
       departmentId: depPhys.id,
       laboratoryId: lpr.id,
       budgetRequested: 3100000,
+      budgetLines: budgetSplit(3100000),
       status: 'DRAFT',
       submissionDeadline: d('2027-03-01'),
     },
@@ -499,6 +569,7 @@ async function main() {
       departmentId: depInfo.id,
       laboratoryId: lri.id,
       budgetRequested: 800000,
+      budgetLines: budgetSplit(800000),
       status: 'REJECTED',
     },
     ['Ville intelligente', 'Santé numérique', 'Environnement'],
@@ -528,6 +599,7 @@ async function main() {
       departmentId: depPhys.id,
       laboratoryId: lpr.id,
       budgetRequested: 250000,
+      budgetLines: budgetSplit(250000),
       budgetAllocated: 250000,
       budgetCode: 'BUD-2026-LPR007',
       status: 'APPROVED',
@@ -910,7 +982,12 @@ async function main() {
     paiements: await prisma.payment.count(),
   }
   console.log('✓ Base de démonstration prête', counts)
-  console.log(`  Comptes de démonstration — mot de passe commun : ${PASSWORD}`)
+  // Identifiants des comptes : fichier local, jamais versionné ni affiché dans l'interface.
+  // Date de soumission de chaque dossier = dernière action « Soumission » de son historique.
+  await prisma.$executeRaw`UPDATE "Event" e SET "submittedAt" = v.at FROM (SELECT "eventId", max("createdAt") AS at FROM "EventValidation" WHERE action = 'SUBMIT' GROUP BY "eventId") v WHERE v."eventId" = e.id`
+  await fs.writeFile(CREDENTIALS_FILE, JSON.stringify({ generatedAt: new Date().toISOString(), commonPassword: !!FIXED_PASSWORD, accounts: credentials.sort((a, b) => a.ordre - b.ordre).map(({ ordre: _o, ...c }) => c) }, null, 2), { mode: 0o600 })
+  console.log(`  ${credentials.length} comptes créés (matricule unique chacun).`)
+  console.log(FIXED_PASSWORD ? '  Mot de passe commun imposé par SEED_PASSWORD.' : `  Identifiants et mots de passe individuels : ${CREDENTIALS_FILE}`)
 }
 
 main()

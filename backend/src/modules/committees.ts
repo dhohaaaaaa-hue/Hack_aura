@@ -6,6 +6,7 @@ import { badRequest, conflict, forbidden, notFound } from '../common/errors.js'
 import { route } from '../common/http.js'
 import { notify } from '../common/notify.js'
 import { canManageEvent, loadEventOr404 } from '../common/permissions.js'
+import { uniqueMatricule } from '../common/matricule.js'
 import { prisma } from '../common/prisma.js'
 
 export const committeesRouter = Router()
@@ -96,6 +97,8 @@ route(
       const inst = await prisma.institution.upsert({ where: { name: body.institution }, update: {}, create: { name: body.institution } })
       user = await prisma.user.create({
         data: {
+          role: 'EXTERNAL',
+          matricule: await uniqueMatricule('EXTERNAL', async (m) => !!(await prisma.user.findUnique({ where: { matricule: m } }))),
           email: body.email,
           firstName: body.firstName,
           lastName: body.lastName,
