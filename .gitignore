@@ -1,6 +1,19 @@
 node_modules/
-dashboard/dist/
-server/data/
-*.log
 .env
+.env.local
+*.log
 *.tar.gz
+.DS_Store
+# backend
+backend/dist/
+backend/storage/
+backend/storage-test/
+backend/src/generated/
+# frontend
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+*.tsbuildinfo
+# tests e2e
+e2e/test-results/
+e2e/playwright-report/

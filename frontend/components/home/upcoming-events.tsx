@@ -1,0 +1,38 @@
+'use client'
+
+import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
+import { EventCard } from '@/components/events/event-card'
+import { SectionHeading } from '@/components/home/sections'
+import { buttonVariants } from '@/components/ui/button'
+import { useApp } from '@/lib/store'
+import { cn } from '@/lib/utils'
+
+export function UpcomingEvents() {
+  const { events } = useApp()
+  const upcoming = events
+    .filter((e) => e.status === 'validee')
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    .slice(0, 3)
+
+  return (
+    <section className="mx-auto flex max-w-7xl flex-col gap-10 px-4 pt-24 pb-20 md:px-6">
+      <SectionHeading
+        eyebrow="Agenda scientifique"
+        title="Prochaines manifestations"
+        description="Manifestations validées par le Rectorat et ouvertes aux soumissions et aux inscriptions."
+        action={
+          <Link href="/manifestations" className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>
+            Voir tout l’agenda
+            <ArrowRight aria-hidden />
+          </Link>
+        }
+      />
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {upcoming.map((e) => (
+          <EventCard key={e.id} event={e} />
+        ))}
+      </div>
+    </section>
+  )
+}
