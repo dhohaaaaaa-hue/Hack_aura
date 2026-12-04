@@ -1,21 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { prisma } from '../src/db.js'
-import { ACCOUNTS, anon, inDays, login, type Agent } from './helpers.js'
-
-export const proposal = (over: Record<string, unknown> = {}) => ({
-  type: 'STUDY_DAY',
-  title: 'Journée d’étude sur l’IA générative à l’université',
-  description: 'Une journée pour partager les usages, les risques et les bonnes pratiques de l’IA générative dans l’enseignement supérieur.',
-  objectives: 'Partager des retours d’expérience ; proposer une charte d’usage.',
-  resources: 'Amphithéâtre B (200 places), vidéoprojecteur, pause-café.',
-  location: 'Amphithéâtre B, campus Sidi Amar',
-  startDate: inDays(40),
-  endDate: inDays(40),
-  budgetEstimated: 350000,
-  themes: ['IA et pédagogie', 'Éthique', 'Évaluation des apprentissages'],
-  fees: { PRESENTER: 3000, ATTENDEE: 2000, STUDENT: 500 },
-  ...over,
-})
+import { ACCOUNTS, anon, inDays, login, proposal, type Agent } from './helpers.js'
 
 describe('M1 — EV-01 proposition', () => {
   let org: Agent

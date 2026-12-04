@@ -10,6 +10,7 @@ import { authRouter } from './modules/auth.js'
 import { referentialRouter } from './modules/referential.js'
 import { eventsRouter } from './modules/events.js'
 import { committeeRouter } from './modules/committee.js'
+import { publicRouter } from './modules/public.js'
 
 export function createApp() {
   const app = express()
@@ -29,7 +30,7 @@ export function createApp() {
 
   const api = Router()
   api.use(authenticate, csrfGuard)
-  for (const r of [authRouter, referentialRouter, eventsRouter, committeeRouter]) api.use(r)
+  for (const r of [authRouter, referentialRouter, eventsRouter, committeeRouter, publicRouter]) api.use(r)
   api.use((_req, _res, next) => next(notFound('Route inconnue.')))
   app.use('/api', api)
   app.use(errorHandler)

@@ -42,7 +42,7 @@ export async function seedDemoEvents(ctx: any) {
       publishedAt: daysFromNow(-50),
       organizerId: users.organizer.id,
       cfpOpen: true,
-      submissionDeadline: daysFromNow(20),
+      submissionDeadline: new Date(daysFromNow(20).getTime() + 22 * 3600_000 + 59 * 60_000), // 23:59, heure d'Alger
       reviewDeadline: daysFromNow(40),
       notificationDate: daysFromNow(45),
       registrationDeadline: daysFromNow(70),

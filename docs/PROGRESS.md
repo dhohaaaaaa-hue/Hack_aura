@@ -6,7 +6,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 |---|---|---|
 | 1 | Fondations : schéma complet de la base, authentification, RBAC, journal, validation, erreurs, OpenAPI, mises en page, comptes de démo, installation sans Docker | Terminé |
 | 2 | M1 création et validation N2/N3, comité scientifique | Terminé |
-| 3 | M2 page publique | À faire |
+| 3 | M2 page publique | Terminé |
 | 4 | M3 appel à communications et évaluation en double aveugle | À faire |
 | 5 | M4 inscriptions et paiement simulé | À faire |
 | 6 | M5 badges QR et attestations | À faire |
@@ -34,3 +34,14 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | N1 lecture seule de son département | test |
 
 `cd api && npm test` : 24/24.
+
+## Phase 3 — M2 : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| EV-04 page générée à partir des données : présentation, thèmes, dates clés, comité, programme, liens d’inscription et de soumission | `api/test/m2-public.test.ts` ; page `/evenements/{slug}` rendue côté serveur |
+| Publiée seulement après N3, sans connexion | test : 404 en brouillon, en attente N2, en attente N3 ; 200 après N3 ; absente de la liste avant ; Chromium : 404 sur un dossier en attente |
+| Aucune donnée interne exposée | test : ni budget, ni avis, ni e-mails, ni ressources |
+| Responsive dès 360 px | Chromium : accueil et page de la conférence à 360 px, pas de débordement horizontal |
+| Français, anglais (conseillé), arabe RTL (bonus) | `?lang=en` (titre et présentation en anglais quand ils existent), `?lang=ar` (libellés en arabe, mise en page de droite à gauche) |
+| Performance (cache) | réponses anonymes de l’API en cache 15 s, jamais pour un utilisateur connecté (test) |
