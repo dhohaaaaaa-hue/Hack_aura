@@ -18,7 +18,7 @@ const pdfParser = (res: NodeJS.ReadableStream & { on: (e: string, cb: (c?: Buffe
 const pageCount = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length
 
 let seq = 0
-/** Crée une manifestation validée (N2 + N3) pour l'organisatrice, avec tarifs négociables. */
+/** Crée une manifestation validée (doyen puis Rectorat) pour l'organisatrice, avec tarifs négociables. */
 async function approvedEvent(organizer: Agent, extra: Record<string, unknown> = {}) {
   seq++
   const stamp = `${Date.now().toString(36)}${seq}`

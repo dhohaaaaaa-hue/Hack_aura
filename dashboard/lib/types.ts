@@ -66,19 +66,19 @@ export interface Overview {
     submissionsByStatus?: Count[]
   }
   targets: Targets | null
-  pending: Array<{ id: string; title: string; since: string; level: 'N2' | 'N3' }>
+  pending: Array<{ id: string; title: string; since: string; level: string }>
   events: EventRow[]
 }
 
 /** Espaces qui ouvrent le tableau de bord (le serveur reste seul juge). */
-/** CDC § 3 : profils de pilotage N1 (département), N2 (faculté), N3 (rectorat), plus l'administrateur. */
+/** CDC § 3 : profils de pilotage : chef de département, doyen (faculté), Rectorat, plus l'administrateur. */
 export const DASHBOARD_ROLES = ['rectorat', 'admin', 'doyen', 'chef_departement'] as const
 
 export const ROLE_LABELS: Record<string, string> = {
-  rectorat: 'Rectorat – N3',
+  rectorat: 'Rectorat',
   admin: 'Administrateur',
-  doyen: 'Doyen – N2',
-  chef_departement: 'Chef de département – N1',
+  doyen: 'Doyen',
+  chef_departement: 'Chef de département',
   directeur_labo: 'Directeur de laboratoire',
   organisateur: 'Organisateur',
   president_comite: 'Président du comité scientifique',
@@ -87,8 +87,9 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export const STATUS_LABELS: Record<string, string> = {
   brouillon: 'Brouillon',
-  attente_n2: 'En attente N2',
-  attente_n3: 'En attente N3',
+  attente_avis: 'En attente de l’avis du laboratoire',
+  attente_n2: 'En attente de la décision du doyen',
+  attente_n3: 'En attente de la validation du Rectorat',
   validee: 'Validée',
   refusee: 'Refusée',
   a_corriger: 'À corriger',

@@ -3,7 +3,7 @@
  * - IN-07 : « le quota de places est respecté », y compris sous des demandes simultanées ;
  * - PO-01 : livre d'actes PDF (communications acceptées) ;
  * - PO-02 / PO-03 : dépôts BIB et ASJP simulés, refusés tant que les actes ne sont pas générés ;
- * - PO-04 : rapport final PDF, réservé à l'organisateur, au doyen (N2) et au Rectorat (N3).
+ * - PO-04 : rapport final PDF, réservé à l'organisateur, au doyen et au Rectorat.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
@@ -139,7 +139,7 @@ describe('M7 — actes, archivage BIB et ASJP simulés, rapport final (PO-01 à 
     expect(await prisma.auditLog.count({ where: { entityId: ev.id, action: { in: ['archive.bib', 'archive.asjp', 'proceedings.generate'] } } })).toBeGreaterThanOrEqual(3)
   })
 
-  it('rapport final PDF : organisateur, doyen (N2) et Rectorat (N3) seulement', async () => {
+  it('rapport final PDF : organisateur, doyen et Rectorat seulement', async () => {
     const ev = await prisma.event.findUniqueOrThrow({ where: { slug: 'jsi-2026' } })
     for (const who of [ACCOUNTS.organizer, ACCOUNTS.dean, ACCOUNTS.rectorate]) {
       const r = await (await login(who)).get(`/api/events/${ev.id}/final-report`).buffer(true).parse(binary as never)

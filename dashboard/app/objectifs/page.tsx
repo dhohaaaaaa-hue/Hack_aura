@@ -103,7 +103,7 @@ export default function TargetsPage() {
           )}
         </Card>
         <Card>
-          <CardTitle title="Définir les objectifs" hint="Réservé au Rectorat (N3) et à l’administrateur ; chaque modification est journalisée." />
+          <CardTitle title="Définir les objectifs" hint="Réservé au Rectorat et à l’administrateur ; chaque modification est journalisée." />
           {scope.canManage ? (
             <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
               {field('events', 'Manifestations')}

@@ -293,7 +293,11 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
         )
       }
       toast.success(submit ? 'Proposition soumise' : 'Brouillon enregistré', {
-        description: submit ? 'Statut : Soumise — en attente du doyen. Le doyen, le Rectorat et le service des manifestations sont notifiés.' : 'Vous pourrez le compléter plus tard.',
+        description: !submit
+          ? 'Vous pourrez le compléter plus tard.'
+          : saved.status === 'attente_avis'
+            ? 'Statut : en attente de l’avis du directeur de laboratoire, qui est notifié. Le dossier sera ensuite transmis au doyen.'
+            : 'Statut : en attente de la décision du doyen. Le doyen, le Rectorat et le service des manifestations sont notifiés.',
       })
       router.push(`/espace/manifestations/${saved.id}`)
     } catch (err) {

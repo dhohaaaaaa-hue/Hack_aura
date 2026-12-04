@@ -16,6 +16,7 @@ import {
   canViewEventFile,
   isDeanOf,
   isEventsOffice,
+  isLabDirectorOf,
   isRectorate,
   loadEventOr404,
   visibleEventsWhere,
@@ -25,6 +26,7 @@ import {
   categoryFromUi,
   eventInclude,
   actionUi,
+  avisLabel,
   categoryLabel as categoryLabelFr,
   eventStatusLabel,
   eventStatusUi,
@@ -168,6 +170,7 @@ export async function permissionsFor(auth: AuthContext | null, ev: EventWithAll)
     canEdit: manage && ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED', 'APPROVED'].includes(ev.status),
     canEditBudget: manage && ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].includes(ev.status),
     canSubmit: manage && ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].includes(ev.status),
+    canSubmitAvis: ev.status === 'PENDING_LAB_OPINION' && isLabDirectorOf(auth, ev) && auth?.user.id !== ev.organizerId,
     canDecideN2: ev.status === 'PENDING_N2' && isDeanOf(auth, ev),
     canDecideN3: ev.status === 'PENDING_N3' && isRectorate(auth),
     canManageCommittee: manage || member?.role === 'PRESIDENT',
@@ -175,7 +178,8 @@ export async function permissionsFor(auth: AuthContext | null, ev: EventWithAll)
     isCommitteeMember: !!member,
     canManageAttendance: ev.status === 'APPROVED' && (manage || hasRole(auth, 'ATS_AGENT')),
     canIssueCertificates: ev.status === 'APPROVED' && manage,
-    canGiveOpinion: ['PENDING_N2', 'PENDING_N3'].includes(ev.status) && opinionLevel(auth, ev) !== null,
+    // Avis consultatif du chef de département (le directeur de laboratoire dépose, lui, l'avis officiel en PDF)
+    canGiveOpinion: ['PENDING_LAB_OPINION', 'PENDING_N2', 'PENDING_N3'].includes(ev.status) && opinionLevel(auth, ev) !== null,
     canDownloadProposal: canDownloadProposal(auth, ev),
   }
 }
@@ -204,7 +208,7 @@ route(
     method: 'get',
     path: '/',
     tags: ['M2 · Pages publiques'],
-    summary: 'Manifestations publiées (validées N3) — sans authentification',
+    summary: 'Manifestations publiées (validées par le Rectorat) — sans authentification',
     auth: false,
     query: paginationQuery.extend({
       type: z.string().optional(),
@@ -234,7 +238,7 @@ route(
     method: 'get',
     path: '/:id',
     tags: ['M2 · Pages publiques'],
-    summary: 'Page publique d’une manifestation (identifiant ou slug) — uniquement si validée N3',
+    summary: 'Page publique d’une manifestation (identifiant ou slug) — uniquement si validée par le Rectorat',
     auth: false,
   },
   async ({ params, auth, res }) => {
@@ -347,7 +351,7 @@ route(
     if (body.laboratoryOther && !auth.roles.has('ORGANIZER') && !auth.roles.has('ADMIN') && labScope?.laboratoryId) {
       throw forbidden('Un directeur de laboratoire propose des manifestations pour son laboratoire.')
     }
-    // Un directeur de laboratoire (N4) organise pour SON laboratoire.
+    // Un directeur de laboratoire organise pour SON laboratoire.
     if (!auth.roles.has('ORGANIZER') && !auth.roles.has('ADMIN') && labScope?.laboratoryId && lab && lab.id !== labScope.laboratoryId) {
       throw forbidden('Vous ne pouvez proposer des manifestations que pour votre laboratoire.')
     }
@@ -356,7 +360,8 @@ route(
     if (!facultyId) throw badRequest('Indiquez le laboratoire ou la faculté de rattachement.')
     const type = (eventTypeFromLabel[body.type] ?? body.type) as EventType
     if (body.submit) assertSubmissionWindow(body.startDate)
-    const status: EventStatus = body.submit ? 'PENDING_N2' : 'DRAFT'
+    const target = body.submit ? await submissionTarget(effectiveLab?.id ?? null, auth.user.id) : null
+    const status: EventStatus = target?.status ?? 'DRAFT'
     const ev = await prisma.$transaction(async (tx) => {
       const created = await tx.event.create({
         data: {
@@ -398,15 +403,15 @@ route(
       await tx.eventValidation.create({
         data: { eventId: created.id, level: labScope && !auth.roles.has('ORGANIZER') ? 'N4_LAB' : 'ORGANIZER', action: 'CREATE', toStatus: 'DRAFT', actorId: auth.user.id, comment: 'Création du dossier.' },
       })
-      if (body.submit) {
+      if (target) {
         await tx.eventValidation.create({
-          data: { eventId: created.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: 'DRAFT', toStatus: 'PENDING_N2', actorId: auth.user.id, comment: 'Proposition soumise : transmise au doyen pour validation.' },
+          data: { eventId: created.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: 'DRAFT', toStatus: target.status, actorId: auth.user.id, comment: target.comment },
         })
       }
       await audit({ actorId: auth.user.id, action: body.submit ? 'event.create_submit' : 'event.create', entity: 'event', entityId: created.id, ip: req.ip }, tx)
       return created
     })
-    if (body.submit) await notifySubmitted(ev.id, auth)
+    if (target) await notifyAfterSubmit(ev.id, auth, target)
     return respondEvent(auth, ev.id)
   },
 )
@@ -425,7 +430,7 @@ route(
   async ({ auth, params, body, req }) => {
     const ev = await loadEventOr404(params.id)
     if (!canManageEvent(auth, ev)) throw forbidden()
-    if (['PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw conflict('Le dossier est en cours de validation : modification impossible.')
+    if (['PENDING_LAB_OPINION', 'PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw conflict('Le dossier est en cours de validation : modification impossible.')
     const approved = ev.status === 'APPROVED'
     // Soumission demandée avec la modification : la règle du délai est vérifiée AVANT d'enregistrer.
     if (body.submit && !approved) assertSubmissionWindow(body.startDate, ev.timezone)
@@ -496,10 +501,50 @@ route(
 )
 
 /**
- * Soumission : le doyen (N2) est saisi pour décision ; le Rectorat et le Service des manifestations
- * sont informés (consultation seule : la décision N3 n'est ouverte qu'après l'avis favorable du doyen).
+ * Étape suivant la soumission : avis du directeur du laboratoire porteur, sauf si la manifestation n'a pas de
+ * laboratoire de l'université, si le laboratoire n'a pas de directeur, ou si le directeur est lui-même l'auteur
+ * de la proposition (il ne peut pas émettre un avis sur son propre dossier) : le dossier va alors directement au doyen.
  */
-async function notifySubmitted(eventId: string, actor: AuthContext) {
+export async function submissionTarget(laboratoryId: string | null, submitterId: string) {
+  const directors = laboratoryId
+    ? [...new Set((await prisma.userRole.findMany({ where: { role: 'LAB_DIRECTOR', laboratoryId } })).map((r) => r.userId))]
+    : []
+  if (directors.length && !directors.includes(submitterId))
+    return { status: 'PENDING_LAB_OPINION' as EventStatus, directors, comment: 'Proposition soumise : transmise au directeur du laboratoire pour avis.' }
+  return { status: 'PENDING_N2' as EventStatus, directors: [] as string[], comment: 'Proposition soumise : transmise au doyen pour décision.' }
+}
+
+async function notifyAfterSubmit(eventId: string, actor: AuthContext, target: Awaited<ReturnType<typeof submissionTarget>>) {
+  if (target.status !== 'PENDING_LAB_OPINION') return notifySubmitted(eventId, actor)
+  const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: { laboratory: true } })
+  const href = `/espace/manifestations/${ev.id}`
+  const dates = ev.startDate.getTime() === ev.endDate.getTime() ? fmtDate(ev.startDate) : `du ${fmtDate(ev.startDate)} au ${fmtDate(ev.endDate)}`
+  await notifyMany([
+    ...target.directors.map((userId) => ({
+      userId,
+      eventId: ev.id,
+      type: 'event.avis.requested',
+      title: 'Avis demandé sur une proposition',
+      body: `« ${ev.title} » (${dates}) a été soumise par ${fullName(actor.user)} pour le ${ev.laboratory?.acronym ?? 'laboratoire'}. Consultez le dossier puis déposez votre avis officiel (PDF).`,
+      href,
+    })),
+    {
+      userId: ev.organizerId,
+      eventId: ev.id,
+      type: 'event.submitted',
+      title: 'Proposition soumise',
+      body: `« ${ev.title} » a bien été soumise le ${fmtDate(new Date())}. Elle est en attente de l’avis du directeur du laboratoire, puis de la décision du doyen.`,
+      href,
+    },
+  ])
+}
+
+/**
+ * Le dossier arrive chez le doyen (après l'avis du directeur de laboratoire, ou directement) : le doyen est saisi
+ * pour décision ; le Rectorat et le Service des manifestations sont informés (consultation seule : la validation
+ * finale du Rectorat n'est ouverte qu'après l'acceptation du doyen).
+ */
+async function notifySubmitted(eventId: string, actor: AuthContext, avisBy?: string) {
   const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: { faculty: true } })
   const [deans, observers] = await Promise.all([
     prisma.userRole.findMany({ where: { role: 'DEAN', facultyId: ev.facultyId } }),
@@ -514,7 +559,7 @@ async function notifySubmitted(eventId: string, actor: AuthContext) {
       eventId: ev.id,
       type: 'event.submitted',
       title: 'Nouvelle proposition à valider',
-      body: `« ${ev.title} » (${dates}) a été soumise par ${who}. Examinez la proposition, le budget et les pièces jointes, puis acceptez-la ou refusez-la avec un motif.`,
+      body: `« ${ev.title} » (${dates}) a été soumise par ${who}${avisBy ? `, avec l’avis du directeur de laboratoire (${avisBy})` : ''}. Examinez la proposition, le budget, les pièces jointes${avisBy ? ' et l’avis' : ''}, puis acceptez la demande ou refusez-la avec un motif.`,
       href,
     })),
     ...[...new Set(observers.map((o) => o.userId))].map((userId) => ({
@@ -522,15 +567,17 @@ async function notifySubmitted(eventId: string, actor: AuthContext) {
       eventId: ev.id,
       type: 'event.submitted.info',
       title: 'Nouvelle proposition soumise (pour information)',
-      body: `« ${ev.title} » (${dates}, ${ev.faculty.name}) a été soumise par ${who}. Elle est en attente de l’avis du doyen ; aucune décision n’est attendue de votre part à ce stade.`,
+      body: `« ${ev.title} » (${dates}, ${ev.faculty.name}) a été soumise par ${who}. Elle est en attente de la décision du doyen ; aucune décision n’est attendue de votre part à ce stade.`,
       href,
     })),
     {
       userId: ev.organizerId,
       eventId: ev.id,
       type: 'event.submitted',
-      title: 'Proposition soumise',
-      body: `« ${ev.title} » a bien été soumise le ${fmtDate(new Date())}. Elle est en attente de validation par le doyen.`,
+      title: avisBy ? 'Avis du directeur de laboratoire reçu' : 'Proposition soumise',
+      body: avisBy
+        ? `L’avis du directeur de laboratoire (${avisBy}) a été versé au dossier « ${ev.title} ». La proposition est transmise au doyen pour décision.`
+        : `« ${ev.title} » a bien été soumise le ${fmtDate(new Date())}. Elle est en attente de la décision du doyen.`,
       href,
     },
   ])
@@ -541,25 +588,26 @@ async function submitEvent(auth: AuthContext, id: string, ip?: string) {
   if (!canManageEvent(auth, ev)) throw forbidden()
   if (!['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].includes(ev.status)) throw conflict('Ce dossier a déjà été soumis.')
   assertSubmissionWindow(ev.startDate.toISOString().slice(0, 10), ev.timezone)
+  const target = await submissionTarget(ev.laboratoryId, auth.user.id)
   // Transition conditionnelle (évite une double soumission concurrente)
-  const res = await prisma.event.updateMany({ where: { id: ev.id, status: ev.status }, data: { status: 'PENDING_N2', submittedAt: new Date() } })
+  const res = await prisma.event.updateMany({ where: { id: ev.id, status: ev.status }, data: { status: target.status, submittedAt: new Date() } })
   if (res.count !== 1) throw conflict('Le statut du dossier a changé, rechargez la page.')
   await prisma.eventValidation.create({
-    data: { eventId: ev.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: ev.status, toStatus: 'PENDING_N2', actorId: auth.user.id, comment: 'Proposition soumise : transmise au doyen pour validation.' },
+    data: { eventId: ev.id, level: 'ORGANIZER', action: 'SUBMIT', fromStatus: ev.status, toStatus: target.status, actorId: auth.user.id, comment: target.comment },
   })
   await audit({ actorId: auth.user.id, action: 'event.submit', entity: 'event', entityId: ev.id, ip })
-  await notifySubmitted(ev.id, auth)
+  await notifyAfterSubmit(ev.id, auth, target)
   return respondEvent(auth, ev.id)
 }
 
 route(
   eventsRouter,
   '/events',
-  { method: 'post', path: '/:id/submit', tags: ['M1 · Manifestations'], summary: 'Soumettre le dossier à la validation N2', auth: true },
+  { method: 'post', path: '/:id/submit', tags: ['M1 · Manifestations'], summary: 'Soumettre le dossier (avis du directeur de laboratoire, puis décision du doyen)', auth: true },
   async ({ auth, params, req }) => submitEvent(auth, params.id, req.ip),
 )
 
-// ─────────────────────────── Circuit de validation N2 → N3 ───────────────────────────
+// ─────────────────────────── Circuit de validation : doyen → Rectorat ───────────────────────────
 
 const decisionBody = z.object({
   decision: z.enum(['valider', 'refuser', 'corriger', 'approve', 'reject', 'request_changes']),
@@ -577,7 +625,7 @@ route(
     method: 'post',
     path: '/:id/validations',
     tags: ['M1 · Validation'],
-    summary: 'Décision N2 (doyen) ou N3 (rectorat) : valider, refuser (motif obligatoire) ou demander des corrections',
+    summary: 'Décision du doyen (accepter la demande) ou validation finale du Rectorat : valider, refuser (motif obligatoire) ou demander des corrections',
     auth: true,
     body: decisionBody,
   },
@@ -586,10 +634,10 @@ route(
     const action = ({ valider: 'APPROVE', approve: 'APPROVE', refuser: 'REJECT', reject: 'REJECT', corriger: 'REQUEST_CHANGES', request_changes: 'REQUEST_CHANGES' } as const)[body.decision]
     let level: 'N2_FACULTY' | 'N3_RECTORATE'
     if (ev.status === 'PENDING_N2') {
-      if (!isDeanOf(auth, ev)) throw forbidden('Seul le doyen de la faculté concernée peut statuer au niveau N2.')
+      if (!isDeanOf(auth, ev)) throw forbidden('Seul le doyen de la faculté concernée peut statuer sur cette demande.')
       level = 'N2_FACULTY'
     } else if (ev.status === 'PENDING_N3') {
-      if (!isRectorate(auth)) throw forbidden('Seul le Rectorat peut statuer au niveau N3.')
+      if (!isRectorate(auth)) throw forbidden('Seul le Rectorat peut prononcer la validation finale.')
       level = 'N3_RECTORATE'
     } else {
       throw conflict(`Aucune décision attendue : le dossier est au statut « ${eventStatusUi[ev.status]} ».`)
@@ -637,19 +685,44 @@ route(
     })
 
     // Notifications
-    const levelLabel = level === 'N2_FACULTY' ? 'Faculté (N2)' : 'Rectorat (N3)'
-    const actionLabel = { APPROVE: 'validée', REJECT: 'refusée', REQUEST_CHANGES: 'renvoyée pour corrections' }[action]
+    const levelLabel = level === 'N2_FACULTY' ? 'le doyen' : 'le Rectorat'
+    const actionLabel =
+      level === 'N2_FACULTY'
+        ? { APPROVE: 'acceptée', REJECT: 'refusée', REQUEST_CHANGES: 'renvoyée pour corrections' }[action]
+        : { APPROVE: 'validée définitivement', REJECT: 'refusée', REQUEST_CHANGES: 'renvoyée pour corrections' }[action]
     await notify({
       userId: ev.organizerId,
       eventId: ev.id,
       type: `event.${action.toLowerCase()}`,
-      title: `Votre proposition a été ${actionLabel} — ${levelLabel}`,
+      title: `Votre proposition a été ${actionLabel} par ${levelLabel}`,
       body:
-        `« ${ev.title} » a été ${actionLabel} par ${levelLabel}.` +
+        `« ${ev.title} » a été ${actionLabel} par ${levelLabel}${level === 'N2_FACULTY' && action === 'APPROVE' ? ' et transmise au Rectorat pour validation finale' : ''}.` +
         (body.comment ? `\nMotif / commentaire : ${body.comment}` : '') +
         (toStatus === 'APPROVED' ? `\nBudget alloué : ${budgetAllocated} DA — code budgétaire ${budgetCode}. La page publique est en ligne.` : ''),
       href: `/espace/manifestations/${ev.id}`,
     })
+    if (action !== 'APPROVE') {
+      // Parties prenantes du dossier : directeur(s) du laboratoire porteur et, pour une décision du Rectorat, le doyen
+      const others = await prisma.userRole.findMany({
+        where: {
+          userId: { notIn: [ev.organizerId, auth.user.id] },
+          OR: [
+            ...(ev.laboratoryId ? [{ role: 'LAB_DIRECTOR' as const, laboratoryId: ev.laboratoryId }] : []),
+            ...(level === 'N3_RECTORATE' ? [{ role: 'DEAN' as const, facultyId: ev.facultyId }] : []),
+          ],
+        },
+      })
+      await notifyMany(
+        [...new Set(others.map((x) => x.userId))].map((userId) => ({
+          userId,
+          eventId: ev.id,
+          type: `event.${action.toLowerCase()}.info`,
+          title: `Proposition ${actionLabel} par ${levelLabel}`,
+          body: `« ${ev.title} » a été ${actionLabel} par ${levelLabel}.${body.comment ? `\nMotif : ${body.comment}` : ''}`,
+          href: `/espace/manifestations/${ev.id}`,
+        })),
+      )
+    }
     if (toStatus === 'PENDING_N3') {
       const rect = await prisma.userRole.findMany({ where: { role: 'RECTORATE' } })
       await notifyMany(
@@ -691,10 +764,9 @@ route(
   },
 )
 
-/** Avis consultatif : chef de département (N1) ou directeur du laboratoire porteur (N4). Ne change pas le statut. */
+/** Avis consultatif : chef de département. Ne change pas le statut. */
 export function opinionLevel(auth: AuthContext | null, ev: { laboratoryId: string | null; departmentId: string | null }) {
   if (!auth) return null
-  if (auth.scopes.some((s) => s.role === 'LAB_DIRECTOR' && s.laboratoryId && s.laboratoryId === ev.laboratoryId)) return 'N4_LAB' as const
   if (auth.scopes.some((s) => s.role === 'DEPARTMENT_HEAD' && s.departmentId && s.departmentId === ev.departmentId)) return 'N1_DEPARTMENT' as const
   return null
 }
@@ -706,7 +778,7 @@ route(
     method: 'post',
     path: '/:id/opinions',
     tags: ['M1 · Validation'],
-    summary: 'Avis consultatif du chef de département (N1) ou du directeur de laboratoire (N4), versé au dossier',
+    summary: 'Avis consultatif du chef de département, versé au dossier',
     auth: true,
     status: 201,
     body: z.object({
@@ -717,8 +789,13 @@ route(
   async ({ auth, params, body, req }) => {
     const ev = await loadEventOr404(params.id)
     const level = opinionLevel(auth, ev)
-    if (!level) throw forbidden('Seuls le chef du département et le directeur du laboratoire porteur peuvent émettre un avis.')
-    if (!['PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw conflict('Un avis ne peut être émis que pendant le circuit de validation.')
+    if (!level)
+      throw forbidden(
+        isLabDirectorOf(auth, ev)
+          ? 'Le directeur du laboratoire dépose son avis officiel (PDF) depuis la rubrique « Avis » lorsque le dossier lui est transmis.'
+          : 'Seul le chef du département concerné peut émettre un avis consultatif.',
+      )
+    if (!['PENDING_LAB_OPINION', 'PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw conflict('Un avis ne peut être émis que pendant le circuit de validation.')
     if (body.opinion !== 'favorable' && body.comment.length < 10) throw badRequest('Un motif d’au moins 10 caractères est requis.')
     const label = { favorable: 'Avis favorable', reserve: 'Avis favorable avec réserves', defavorable: 'Avis défavorable' }[body.opinion]
     await prisma.eventValidation.create({
@@ -776,7 +853,7 @@ route(
     const ev = await loadEventOr404(params.id)
     const member = await prisma.committeeMember.findUnique({ where: { eventId_userId: { eventId: ev.id, userId: auth.user.id } } })
     if (!canManageEvent(auth, ev) && member?.role !== 'PRESIDENT') throw forbidden()
-    if (body.published && ev.status !== 'APPROVED') throw conflict('L’appel à communications ne peut être publié qu’après la validation N3.')
+    if (body.published && ev.status !== 'APPROVED') throw conflict('L’appel à communications ne peut être publié qu’après la validation du Rectorat.')
     await prisma.event.update({
       where: { id: ev.id },
       data: {
@@ -887,9 +964,83 @@ route(
   { method: 'delete', path: '/:id/documents/:docId', tags: ['M1 · Manifestations'], summary: 'Retirer une pièce justificative', auth: true },
   async ({ auth, params }) => {
     const ev = await loadEventOr404(params.id)
-    if (!canManageEvent(auth, ev) || ['PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw forbidden()
+    if (!canManageEvent(auth, ev) || ['PENDING_LAB_OPINION', 'PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw forbidden()
     await prisma.eventDocument.deleteMany({ where: { id: params.docId, eventId: ev.id } })
     return respondEvent(auth, ev.id)
+  },
+)
+
+// ─────────────────────────── Avis du directeur de laboratoire ───────────────────────────
+
+const avisUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } })
+const AVIS_OPINIONS = { favorable: 'FAVORABLE', reserve: 'RESERVE', defavorable: 'DEFAVORABLE' } as const
+
+route(
+  eventsRouter,
+  '/events',
+  {
+    method: 'post',
+    path: '/:id/avis',
+    tags: ['M1 · Validation'],
+    summary: 'Avis officiel du directeur du laboratoire porteur (PDF signé), puis transmission au doyen',
+    auth: true,
+    multipart: true,
+    pre: [avisUpload.single('file')],
+    status: 201,
+  },
+  async ({ auth, params, req }) => {
+    const ev = await loadEventOr404(params.id)
+    if (!isLabDirectorOf(auth, ev) || ev.organizerId === auth.user.id)
+      throw forbidden('Seul le directeur du laboratoire porteur peut déposer l’avis sur cette proposition.')
+    if (ev.status !== 'PENDING_LAB_OPINION') throw conflict('Le dossier n’est pas en attente de l’avis du directeur de laboratoire.')
+    const parsed = z
+      .object({ opinion: z.enum(['favorable', 'reserve', 'defavorable']), comment: z.string().trim().max(4000).optional().default('') })
+      .safeParse(req.body ?? {})
+    if (!parsed.success) throw badRequest('Indiquez le sens de l’avis (favorable, avec réserves ou défavorable).')
+    const { opinion, comment } = parsed.data
+    if (opinion !== 'favorable' && comment.length < 10) throw badRequest('Un motif d’au moins 10 caractères est requis pour un avis réservé ou défavorable.')
+    const f = req.file as Express.Multer.File | undefined
+    if (!f) throw badRequest('Joignez le document d’avis signé (PDF).')
+    if (f.mimetype !== 'application/pdf' || f.buffer.subarray(0, 5).toString('latin1') !== '%PDF-')
+      throw badRequest('L’avis doit être un document PDF.')
+    const label = avisLabel[AVIS_OPINIONS[opinion]]
+    const stored = await saveFile({ buffer: f.buffer, originalName: f.originalname, mimeType: 'application/pdf', ownerId: auth.user.id, folder: 'event-avis' })
+    await prisma.$transaction(async (tx) => {
+      // Transition conditionnelle : un seul avis fait avancer le dossier (double envoi concurrent refusé)
+      const moved = await tx.event.updateMany({ where: { id: ev.id, status: 'PENDING_LAB_OPINION' }, data: { status: 'PENDING_N2' } })
+      if (moved.count !== 1) throw conflict('Le statut du dossier a changé, rechargez la page.')
+      await tx.eventAvis.create({ data: { eventId: ev.id, fileId: stored.id, authorId: auth.user.id, opinion: AVIS_OPINIONS[opinion], comment: comment || null } })
+      await tx.eventValidation.create({
+        data: {
+          eventId: ev.id,
+          level: 'N4_LAB',
+          action: 'OPINION',
+          fromStatus: 'PENDING_LAB_OPINION',
+          toStatus: 'PENDING_N2',
+          actorId: auth.user.id,
+          comment: `${label} (document « ${f.originalname} »)${comment ? ` — ${comment}` : ''}. Dossier transmis au doyen.`,
+        },
+      })
+    })
+    await audit({ actorId: auth.user.id, action: 'event.avis', entity: 'event', entityId: ev.id, metadata: { opinion, fileId: stored.id }, ip: req.ip })
+    await notifySubmitted(ev.id, auth, label.toLowerCase())
+    return respondEvent(auth, ev.id)
+  },
+)
+
+route(
+  eventsRouter,
+  '/events',
+  { method: 'get', path: '/:id/avis/:avisId/file', tags: ['M1 · Validation'], summary: 'Télécharger l’avis du directeur de laboratoire (PDF)', auth: true },
+  async ({ auth, params, res }) => {
+    const ev = await loadEventOr404(params.id)
+    if (!canDownloadProposal(auth, ev)) throw forbidden()
+    const avis = await prisma.eventAvis.findFirst({ where: { id: params.avisId, eventId: ev.id }, include: { file: true } })
+    if (!avis) throw notFound()
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', contentDisposition(avis.file.originalName))
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(await readFile(avis.file.storageKey))
   },
 )
 

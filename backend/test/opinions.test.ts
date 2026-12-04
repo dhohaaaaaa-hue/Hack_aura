@@ -1,5 +1,5 @@
 /**
- * Avis consultatifs N1 (chef de département) / N4 (directeur de laboratoire) : versés à l'historique sans changer le statut.
+ * Avis consultatifs du chef de département : versés à l'historique sans changer le statut.
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ACCOUNTS, inDays, login } from './helpers.js'
@@ -36,13 +36,13 @@ describe('Avis consultatifs sur une demande de manifestation', () => {
     expect(res.status).toBeGreaterThanOrEqual(400)
   })
 
-  it('le chef de département émet un avis N1 sans changer le statut', async () => {
+  it('le chef de département émet un avis consultatif sans changer le statut', async () => {
     expect((await labDirector.post(`/api/events/${eventId}/submit`)).body.status).toBe('attente_n2')
     const res = await deptHead.post(`/api/events/${eventId}/opinions`).send({ opinion: 'favorable', comment: 'Thématique prioritaire du département.' })
     expect(res.status).toBe(201)
     expect(res.body.status).toBe('attente_n2')
     const entries = res.body.history.map((h: { level: string; action: string }) => `${h.level}:${h.action}`)
-    expect(entries).toContain('Chef de département (N1):Avis')
+    expect(entries).toContain('Chef de département:Avis')
   })
 
   it('un avis réservé ou défavorable exige un motif', async () => {

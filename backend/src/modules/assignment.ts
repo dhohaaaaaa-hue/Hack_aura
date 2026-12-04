@@ -4,7 +4,7 @@
  * Règles (dans cet ordre) :
  *  1. Éligibles : membres du comité de la manifestation marqués « évaluateur ». Sont exclus ceux qui voient
  *     l'identité des auteurs, car ils ne peuvent pas évaluer en aveugle : président du comité, organisateur,
- *     directeur du laboratoire organisateur (N4, mêmes droits que l'organisateur) et administrateur.
+ *     directeur du laboratoire organisateur (mêmes droits que l'organisateur) et administrateur.
  *  2. Exclusion des évaluateurs appartenant à l'établissement d'un des auteurs (ou du déposant).
  *  3. Conflits d'intérêts : évaluateur auteur / déposant, co-auteur d'un des auteurs dans la même manifestation,
  *     conflit déclaré (table ConflictOfInterest), assignation précédemment déclinée.
@@ -25,7 +25,7 @@ export interface Candidate {
   institutionId: string | null
   institutionNames: string[] // nom + sigle de l'établissement, normalisés
   maxLoad: number | null
-  /** Voit les auteurs de la manifestation (président, organisateur, N4 du laboratoire, administrateur). */
+  /** Voit les auteurs de la manifestation (président, organisateur, directeur du laboratoire, administrateur). */
   seesAuthors?: boolean
 }
 

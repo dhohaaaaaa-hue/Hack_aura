@@ -30,8 +30,8 @@ export default function OverviewPage() {
         {kpis.finance && <Kpi label="Budget alloué" value={da(kpis.finance.budgetAllocated)} sub={`Demandé : ${da(kpis.finance.budgetRequested)}`} icon={Wallet} />}
         {scope.level !== 'attendance' && (
           <>
-            <Kpi label="Délai moyen N2" value={days(kpis.validation.avgN2Days)} sub="Soumission → décision du doyen" icon={Clock} />
-            <Kpi label="Délai moyen N3" value={days(kpis.validation.avgN3Days)} sub="Décision N2 → décision du Rectorat" icon={Clock} />
+            <Kpi label="Délai moyen — doyen" value={days(kpis.validation.avgN2Days)} sub="Soumission → décision du doyen" icon={Clock} />
+            <Kpi label="Délai moyen — Rectorat" value={days(kpis.validation.avgN3Days)} sub="Décision du doyen → validation du Rectorat" icon={Clock} />
           </>
         )}
       </div>
@@ -44,7 +44,7 @@ export default function OverviewPage() {
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                 <span className="font-medium">{p.title}</span>
                 <span className="flex items-center gap-3 text-muted-foreground">
-                  Niveau {p.level} · depuis le {dateFr(p.since)}
+                  {p.level} · depuis le {dateFr(p.since)}
                   <a className="font-medium text-primary hover:underline" href="/espace/validations">
                     Décider
                   </a>

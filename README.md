@@ -1,6 +1,6 @@
 # R6 — Manifestations scientifiques (UBMA)
 
-Plateforme de gestion des manifestations scientifiques de l’Université Badji Mokhtar – Annaba : proposition et validation des événements (avis N1/N4, décanat N2, rectorat N3), page publique, appel à communications avec évaluation en double aveugle, inscriptions avec paiement simulé, badges QR, contrôle des présences, attestations vérifiables, hébergement (M6) et actes/archivage (M7).
+Plateforme de gestion des manifestations scientifiques de l’Université Badji Mokhtar – Annaba : proposition et validation des événements (avis du directeur de laboratoire, décision du doyen, validation finale du Rectorat), page publique, appel à communications avec évaluation en double aveugle, inscriptions avec paiement simulé, badges QR, contrôle des présences, attestations vérifiables, hébergement (M6) et actes/archivage (M7).
 
 | Application | Technologies | Port |
 |---|---|---|
@@ -125,10 +125,11 @@ La plateforme se branche sur une base PostgreSQL existante par la seule variable
 | Étape | Statut affiché | Qui agit | Notifications (stockées en base : destinataire, manifestation, titre, message, date, lu/non lu, type) |
 |---|---|---|---|
 | Rédaction | Brouillon | Organisateur (ou directeur de laboratoire) | — |
-| Soumission | Soumise — en attente du doyen | Doyen de la faculté : accepte, ou refuse avec un motif | Doyen (décision attendue) ; Président du rectorat et service des manifestations (**pour information**, aucune décision possible à ce stade) ; organisateur (accusé) |
+| Soumission | En attente de l’avis du directeur de laboratoire | Directeur du laboratoire porteur : consulte le dossier et dépose son avis officiel (PDF, favorable / avec réserves / défavorable) | Directeur du laboratoire (avis demandé) ; organisateur (accusé) |
+| Avis déposé (ou pas de directeur concerné : laboratoire « Autre », proposition du directeur lui-même) | En attente de la décision du doyen | Doyen de la faculté : lit l’avis, **accepte la demande**, ou la **refuse** avec un motif | Doyen (décision attendue) ; Président du rectorat et service des manifestations (**pour information**) ; organisateur |
 | Acceptée par le doyen | En attente du rectorat | Président du rectorat : validation finale (budget alloué, code budgétaire) ou refus motivé | Rectorat (validation demandée) ; organisateur |
 | Validation finale | Validée et publiée | — | Organisateur, doyen, service des manifestations |
-| Refus (doyen ou rectorat) | Refusée (motif affiché dans « Mes manifestations ») | Organisateur : corrige et soumet de nouveau | Organisateur (avec le motif) |
+| Refus (doyen ou rectorat) | Refusée (motif affiché dans « Mes manifestations ») | Organisateur : corrige et soumet de nouveau | Organisateur (avec le motif) ; directeur du laboratoire ; doyen si le refus vient du Rectorat |
 
 - **Règle d’un mois** : une proposition doit être soumise au moins un mois calendaire avant le début (début le 10 février → soumission au plus tard le 10 janvier). Le formulaire l’indique sous la date de début et bloque le bouton ; le serveur refuse aussi (`422 SUBMISSION_TOO_LATE`, message en français). Un brouillon reste enregistrable.
 - **Budget détaillé** : le budget est saisi par postes (hébergement, restauration, transport, honoraires, impression, logistique, autre) ; le total constitue le budget demandé.
@@ -168,10 +169,11 @@ Le scénario officiel est automatisé deux fois :
 
 | # | Étape | Écran |
 |---|---|---|
-| 1–2 | Le directeur de laboratoire crée une journée d’étude et la soumet | Espace › Nouvelle proposition |
-| (bonus) | Le chef de département émet un avis consultatif N1 | Espace › Avis à émettre |
-| 3 | Le doyen valide (N2) | Espace › Demandes à valider |
-| 4 | Le rectorat valide (N3), fixe le budget alloué et le code budgétaire | Espace › Demandes à valider |
+| 1–2 | L’organisatrice crée une journée d’étude et la soumet | Espace › Nouvelle proposition |
+| 2 bis | Le directeur du laboratoire dépose son avis officiel (PDF) | Espace › Avis à émettre |
+| (bonus) | Le chef de département émet un avis consultatif | Espace › Avis à émettre |
+| 3 | Le doyen télécharge l’avis et accepte la demande | Espace › Demandes à accepter |
+| 4 | Le Rectorat valide définitivement, fixe le budget alloué et le code budgétaire | Espace › Demandes à valider |
 | 5 | La page publique est accessible sans compte | `/manifestations/<slug>` |
 | (préparation) | Comité de 5 membres dont 2 externes, publication de l’appel | Fiche de la manifestation |
 | 6 | Un auteur externe soumet un PDF (numéro unique + accusé de réception) | Espace › Nouvelle soumission |
@@ -194,20 +196,20 @@ Application séparée du site (dossier `dashboard/`, son propre build et son pro
 
 Tous les indicateurs sont calculés par le serveur (`GET /api/dashboard/overview`) à partir du rôle actif **en base** ; le navigateur n’envoie jamais de rôle ni de périmètre. Le filtre par faculté ne peut que restreindre le périmètre.
 
-Accès : **réservé aux profils de pilotage du cahier des charges (§ 3) — N1 Département, N2 Faculté, N3 Rectorat — et à l’administrateur**. Les organisateurs, directeurs de laboratoire, comités, ATS, auteurs et participants reçoivent un refus (403) et travaillent dans leur espace de la plateforme.
+Accès : **réservé aux profils de pilotage du cahier des charges (§ 3) — chef de département, doyen (faculté), Rectorat — et à l’administrateur**. Les organisateurs, directeurs de laboratoire, comités, ATS, auteurs et participants reçoivent un refus (403) et travaillent dans leur espace de la plateforme.
 
 | Profil | Périmètre | Objectifs annuels |
 |---|---|---|
-| N3 Rectorat / administrateur | Toute l’université | **Gère** |
-| N2 Faculté (doyen) | Sa faculté | Consulte |
-| N1 Département | Son département, lecture seule | Consulte |
+| Rectorat / administrateur | Toute l’université | **Gère** |
+| Doyen (faculté) | Sa faculté | Consulte |
+| Chef de département | Son département, lecture seule | Consulte |
 
 Pages :
-- **Vue d’ensemble** : indicateurs (manifestations, participants, présence, soumissions, recettes, délais N2/N3), graphiques, dossiers en attente de décision, objectifs.
+- **Vue d’ensemble** : indicateurs (manifestations, participants, présence, soumissions, recettes, délais de décision du doyen et du Rectorat), graphiques, dossiers en attente de décision, objectifs.
 - **Manifestations** : liste filtrable, export CSV, rapport final PDF (PO-04) des manifestations terminées.
 - **Inscriptions et négociations** : chaque inscription (étudiants avec matricule compris) avec catégorie, tarif de base, tarif négocié et écart, paiement et échecs, présence, attestation ; statistiques de négociation par catégorie ; filtres et export CSV.
 - **Enseignants** : chaque enseignant ou directeur de laboratoire qui a proposé une manifestation, avec les inscriptions de chacune.
-- **Historique** : toutes les actions horodatées du périmètre — validations N2/N3 (avis, budget alloué, code budgétaire), décisions du comité, inscriptions, paiements réussis ou échoués, présences, attestations.
+- **Historique** : toutes les actions horodatées du périmètre — avis du laboratoire, décisions du doyen et du Rectorat (budget alloué, code budgétaire), décisions du comité, inscriptions, paiements réussis ou échoués, présences, attestations.
 - **Évaluation scientifique, Présences, Finances, Objectifs annuels.**
 
 Le tableau de bord du président (CO-06 : avancement, notes, relance des évaluateurs en retard) est dans l’espace **Comité** de la plateforme (bouton « Relancer les retardataires », `POST /api/dashboard/committee/:eventId/remind`). Les décisions elles-mêmes restent dans les espaces de la plateforme.
@@ -216,7 +218,7 @@ Le tableau de bord du président (CO-06 : avancement, notes, relance des évalua
 
 | Module | Contenu |
 |---|---|
-| M1 Manifestations et validation | Dossier en 4 étapes, pièces justificatives, circuit N2 → N3 avec historique horodaté, demandes de corrections, refus motivé, avis consultatifs N1/N4, budget alloué et code budgétaire |
+| M1 Manifestations et validation | Dossier en 4 étapes, pièces justificatives, circuit avis du laboratoire (PDF) → doyen → Rectorat avec historique horodaté, demandes de corrections, refus motivé, avis consultatif du chef de département, budget alloué et code budgétaire |
 | M2 Pages publiques | Accueil (chiffres réels), agenda, page de chaque manifestation, inscription et vérification, métadonnées SEO |
 | Langues | Site public en français, anglais et arabe (droite à gauche) : sélecteur dans l’en-tête, choix mémorisé dans le cookie `r6-lang`, `?lang=en` accepté sur la fiche. Les espaces connectés restent en français ; le contenu des manifestations est affiché dans sa langue de saisie (titre anglais quand il existe) |
 | M3 Appel à communications et évaluation | Comité (membres internes/externes, invitations), critères pondérés, soumission PDF anonymisée (métadonnées supprimées), affectation automatique avec conflits d’intérêts, double aveugle, décisions, versions révisées, rapport anonymisé |
@@ -255,7 +257,7 @@ Les deux scripts `e2e/` demandent l’API et le site démarrés (`./scripts/dev.
 
 ## Règle d’affectation et double aveugle
 
-Une personne qui voit l’identité des auteurs d’une manifestation ne peut pas évaluer en aveugle : le président du comité, l’organisateur, le directeur du laboratoire organisateur (N4, mêmes droits que l’organisateur) et l’administrateur ne sont jamais affectés comme évaluateurs, même s’ils sont membres du comité. L’affectation manuelle les affiche comme non éligibles avec ce motif.
+Une personne qui voit l’identité des auteurs d’une manifestation ne peut pas évaluer en aveugle : le président du comité, l’organisateur, le directeur du laboratoire organisateur (mêmes droits que l’organisateur) et l’administrateur ne sont jamais affectés comme évaluateurs, même s’ils sont membres du comité. L’affectation manuelle les affiche comme non éligibles avec ce motif.
 
 Les tests backend utilisent la base définie par `TEST_DATABASE_URL` (par défaut `postgresql://r6:r6pass@localhost:5432/r6_test`).
 

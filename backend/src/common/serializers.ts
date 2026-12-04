@@ -40,6 +40,7 @@ export const eventTypeFromLabel = Object.fromEntries(Object.entries(eventTypeLab
 
 export const eventStatusUi: Record<EventStatus, string> = {
   DRAFT: 'brouillon',
+  PENDING_LAB_OPINION: 'attente_avis',
   PENDING_N2: 'attente_n2',
   PENDING_N3: 'attente_n3',
   APPROVED: 'validee',
@@ -50,7 +51,8 @@ export const eventStatusUi: Record<EventStatus, string> = {
 /** Libellés des états du dossier, tels qu'affichés à l'organisateur et sur la fiche PDF. */
 export const eventStatusLabel: Record<EventStatus, string> = {
   DRAFT: 'Brouillon',
-  PENDING_N2: 'Soumise — en attente du doyen',
+  PENDING_LAB_OPINION: 'Soumise — en attente de l’avis du directeur de laboratoire',
+  PENDING_N2: 'En attente de la décision du doyen',
   PENDING_N3: 'En attente du rectorat',
   APPROVED: 'Validée et publiée',
   REJECTED: 'Refusée',
@@ -97,11 +99,14 @@ export const recommendationFromUi: Record<string, Recommendation> = {
 
 export const levelUi: Record<ValidationLevel, string> = {
   ORGANIZER: 'Organisateur',
-  N1_DEPARTMENT: 'Chef de département (N1)',
+  N1_DEPARTMENT: 'Chef de département',
   N4_LAB: 'Directeur de laboratoire',
-  N2_FACULTY: 'Doyen (N2)',
-  N3_RECTORATE: 'Rectorat (N3)',
+  N2_FACULTY: 'Doyen',
+  N3_RECTORATE: 'Rectorat',
 }
+export const avisUi = { FAVORABLE: 'favorable', RESERVE: 'reserve', DEFAVORABLE: 'defavorable' } as const
+export const avisLabel = { FAVORABLE: 'Avis favorable', RESERVE: 'Avis favorable avec réserves', DEFAVORABLE: 'Avis défavorable' } as const
+
 export const actionUi: Record<ValidationAction, string> = {
   CREATE: 'Création',
   UPDATE: 'Modification',
@@ -140,6 +145,10 @@ export const eventInclude = {
   },
   criteria: { orderBy: { position: 'asc' } },
   attachments: { select: { id: true, name: true }, orderBy: { createdAt: 'asc' } },
+  avis: {
+    orderBy: { createdAt: 'asc' },
+    include: { author: { select: { firstName: true, lastName: true, title: true } }, file: { select: { originalName: true, size: true } } },
+  },
   _count: { select: { registrations: { where: { status: { not: 'CANCELLED' } } }, submissions: true } },
 } satisfies Prisma.EventInclude
 
@@ -254,6 +263,20 @@ export function serializeEvent(ev: EventWithAll, opts: { admin: boolean; permiss
     documents: ev.attachments.map((d) => d.name),
     attachments: ev.attachments,
     organizerId: ev.organizerId,
+    organizerName: fullName(ev.organizer),
+    facultyName: ev.faculty.name,
+    departmentName: ev.department?.name,
+    // Avis officiel du directeur de laboratoire (document distinct de la proposition et des pièces jointes)
+    labOpinions: ev.avis.map((a) => ({
+      id: a.id,
+      opinion: avisUi[a.opinion as keyof typeof avisUi] ?? 'favorable',
+      label: avisLabel[a.opinion as keyof typeof avisLabel] ?? a.opinion,
+      comment: a.comment ?? undefined,
+      author: fullName(a.author),
+      timestamp: a.createdAt.toISOString(),
+      fileName: a.file.originalName,
+      fileSize: a.file.size,
+    })),
     history: ev.validations.map((v) => ({
       id: v.id,
       date: day(v.createdAt)!,

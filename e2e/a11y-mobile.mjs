@@ -25,7 +25,7 @@ const passwordOf = (id) => process.env.E2E_PASSWORD ?? CREDENTIALS.find((a) => a
 
 const PUBLIC = ['/', '/manifestations', '/manifestations/ciia-2027', '/manifestations/ciia-2027?lang=en', '/manifestations/ciia-2027?lang=ar', '/manifestations/ciia-2027/inscription', '/verification', '/connexion']
 const PRIVATE = {
-  'n.farah@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/manifestations/nouvelle', '/espace/comite', '/espace/notifications'],
+  'n.farah@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/manifestations/nouvelle', '/espace/validations', '/espace/comite', '/espace/notifications'],
   'a.bouzid@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/participants'],
   'service.manifestations@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/notifications'],
   'doyen.fsi@univ-annaba.dz': ['/espace/validations'],

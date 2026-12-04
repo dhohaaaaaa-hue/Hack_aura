@@ -9,7 +9,7 @@ import type { HistoryItem } from '@/lib/types'
 import { qs, useFetch } from '@/lib/use-fetch'
 
 const TYPES: Array<{ key: HistoryItem['type']; label: string; icon: LucideIcon }> = [
-  { key: 'validation', label: 'Validations N2 / N3', icon: FileCheck2 },
+  { key: 'validation', label: 'Décisions du doyen et du Rectorat', icon: FileCheck2 },
   { key: 'decision', label: 'Décisions du comité', icon: Gavel },
   { key: 'registration', label: 'Inscriptions', icon: UserPlus },
   { key: 'payment', label: 'Paiements', icon: CreditCard },

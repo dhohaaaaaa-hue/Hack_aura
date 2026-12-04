@@ -4,7 +4,8 @@ export type Tone = 'neutral' | 'pending' | 'progress' | 'success' | 'danger' | '
 
 export const eventStatusMeta: Record<EventStatus, { label: string; tone: Tone }> = {
   brouillon: { label: 'Brouillon', tone: 'neutral' },
-  attente_n2: { label: 'Soumise — en attente du doyen', tone: 'pending' },
+  attente_avis: { label: 'En attente de l’avis du directeur de laboratoire', tone: 'pending' },
+  attente_n2: { label: 'En attente de la décision du doyen', tone: 'pending' },
   validee_n2: { label: 'Acceptée par le doyen', tone: 'progress' },
   attente_n3: { label: 'En attente du rectorat', tone: 'pending' },
   validee: { label: 'Validée et publiée', tone: 'success' },

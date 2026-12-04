@@ -1,6 +1,6 @@
 # Suivi du développement — Plateforme R6
 
-Dernière mise à jour : 4 décembre 2026 (phase 12). Branche de travail : `tT`.
+Dernière mise à jour : 4 décembre 2026 (phase 13). Branche de travail : `tT`.
 
 Règle de ce fichier : un résultat n’est noté « réussi » que si la commande a réellement été exécutée.
 
@@ -21,6 +21,31 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire), confronté au PDF du cahier des charges |
 | 11 | Second audit contre le PDF : tout relancé sans Docker, faille du double aveugle corrigée, 360 px et WCAG AA vérifiés et corrigés, tests M6/M7 | Terminé (voir ci-dessous) |
 | 12 | Comptes par profil (12 + service des manifestations) et matricules, suppression des comptes de démonstration de l’interface, circuit Soumise → doyen → Rectorat → publiée, règle d’un mois, budget détaillé, fiche de proposition PDF, notifications liées aux manifestations, liste des inscrits avec présence cochée et attestations des seuls présents | Terminé (voir ci-dessous) |
+| 13 | Avis officiel (PDF) du directeur de laboratoire avant la décision du doyen, « Accepter / Refuser la demande » pour le doyen, suppression des libellés N1–N4, grille d’évaluation retirée de l’espace du directeur de laboratoire | Terminé (voir ci-dessous) |
+
+## Phase 13 — avis du directeur de laboratoire et décision du doyen (branche `tT`, 4 décembre 2026)
+
+Circuit : **Organisateur** (soumission) → **Directeur du laboratoire porteur** (avis officiel PDF) → **Doyen** (accepter / refuser la demande) → **Rectorat** (validation finale) → **publication** (accueil et liste publique).
+
+- Base : migrations `20261206090000_lab_opinion_status` (statut `PENDING_LAB_OPINION`) et `20261206090100_event_avis` (table `EventAvis` : manifestation, fichier stocké, auteur, sens de l’avis, commentaire, date ; clés étrangères). Aucune table existante modifiée ni supprimée. À appliquer sur Neon avec `npx prisma migrate deploy`.
+- Soumission : si le laboratoire porteur a un directeur autre que l’auteur, le dossier passe « En attente de l’avis du directeur de laboratoire » et le directeur est notifié. Sinon (laboratoire « Autre », ou proposition déposée par le directeur lui-même, qui ne peut pas donner un avis sur son propre dossier), il va directement au doyen.
+- `POST /api/events/:id/avis` (directeur du laboratoire porteur uniquement) : PDF obligatoire (type et signature `%PDF-` contrôlés, 10 Mo max.), sens de l’avis, motif obligatoire si réservé ou défavorable. Le fichier est conservé dans le stockage (`event-avis`), l’avis est enregistré avec son auteur et sa date, l’historique reçoit une entrée, le dossier passe au doyen (transition conditionnelle : un seul avis), le doyen est notifié. L’avis est un document distinct de la proposition et des pièces jointes.
+- `GET /api/events/:id/avis/:avisId/file` : mêmes droits que la fiche de proposition (organisateur, directeur, doyen, Rectorat, service des manifestations, chef de département).
+- Doyen : « Demandes à accepter » avec organisateur, département et faculté, dates, date de soumission, fiche PDF, pièces jointes, avis du laboratoire téléchargeable, statut ; boutons « Accepter la demande » et « Refuser la demande » (motif obligatoire, organisateur et directeur du laboratoire notifiés). La demande de corrections reste disponible sur la fiche.
+- Rectorat : « Valider définitivement » / « Refuser la demande » ; un refus notifie aussi le doyen.
+- Fiche de la manifestation : suivi en 5 étapes (l’étape laboratoire est marquée « sans objet » quand elle ne s’applique pas), section « Avis du directeur de laboratoire ».
+- Libellés N1, N2, N3, N4 retirés de l’interface, du tableau de bord, des notifications, de la fiche PDF, des messages d’erreur, du jeu de données et de la documentation de l’API ; les profils sont nommés (chef de département, directeur de laboratoire, doyen, Rectorat). Les noms internes de la base (`PENDING_N2`, `DEAN_N2`…) sont conservés pour ne pas migrer les données existantes.
+- Formulaire de proposition : un seul composant (`EventForm`) pour la création et la modification, mêmes règles côté serveur.
+- Statistiques : tableaux de bord calculés à partir de la base (aucune valeur aléatoire) ; listes de validation filtrées par le serveur selon le rôle.
+- Jeu de données : avis PDF du directeur du LRI pour la CIIA 2027, la JSI’26 et le Hackathon (réservé), et une proposition en attente d’avis (« Journée d’Étude sur l’IA de Confiance »).
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Tests backend | `cd backend && npm test` | 130/130 réussis (dont `test/avis-workflow.test.ts` : 9 tests, circuit complet avec avis, refus, droits d’accès) |
+| Lint et typage backend | `npm run lint`, `npm run typecheck` | 0 erreur |
+| Lint, typage et build frontend et tableau de bord | `pnpm lint`, `pnpm typecheck`, `pnpm build` | 0 erreur |
+| Scénario du jury dans Chromium | `node e2e/jury-scenario.mjs http://localhost:3000` | 26/26 étapes (l’organisatrice soumet, le directeur dépose l’avis PDF, le doyen télécharge l’avis et accepte, le Rectorat valide, page publique) |
+| 360 px et WCAG 2.1 AA | `node e2e/a11y-mobile.mjs http://localhost:3000` | 31 pages conformes |
 
 ## Phase 12 — comptes, matricules, circuit de validation et liste des inscrits (branche `tT`, 4 décembre 2026)
 

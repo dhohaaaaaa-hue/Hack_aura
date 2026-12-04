@@ -8,7 +8,7 @@ type EventScope = Pick<Event, 'id' | 'organizerId' | 'laboratoryId' | 'facultyId
 const scopeIds = (auth: AuthContext, role: 'DEAN' | 'LAB_DIRECTOR' | 'DEPARTMENT_HEAD') =>
   auth.scopes.filter((s) => s.role === role)
 
-/** Organisateur (A2) de la manifestation, directeur (N4) du laboratoire porteur, ou admin. */
+/** Organisateur de la manifestation, directeur du laboratoire porteur, ou admin. */
 export function canManageEvent(auth: AuthContext | null, ev: EventScope) {
   if (!auth) return false
   if (auth.roles.has('ADMIN')) return true
@@ -16,9 +16,14 @@ export function canManageEvent(auth: AuthContext | null, ev: EventScope) {
   return scopeIds(auth, 'LAB_DIRECTOR').some((s) => s.laboratoryId && s.laboratoryId === ev.laboratoryId)
 }
 
-/** Doyen (N2) compétent : faculté de la manifestation. */
+/** Doyen compétent : faculté de la manifestation. */
 export function isDeanOf(auth: AuthContext | null, ev: EventScope) {
   return !!auth && scopeIds(auth, 'DEAN').some((s) => s.facultyId === ev.facultyId)
+}
+
+/** Directeur du laboratoire porteur de la manifestation. */
+export function isLabDirectorOf(auth: AuthContext | null, ev: Pick<EventScope, 'laboratoryId'>) {
+  return !!auth && !!ev.laboratoryId && scopeIds(auth, 'LAB_DIRECTOR').some((s) => s.laboratoryId === ev.laboratoryId)
 }
 
 export const isRectorate = (auth: AuthContext | null) => hasRole(auth, 'RECTORATE')

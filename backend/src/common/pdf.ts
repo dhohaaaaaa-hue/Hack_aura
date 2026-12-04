@@ -444,7 +444,7 @@ export async function finalReportPdf(d: {
   doc.moveDown(0.8).font('bold').fontSize(13).fillColor(GREEN).text('3. Bilan financier')
   kv(doc, [
     ['Budget demandé', fmtMoney(d.budgetRequested)],
-    ['Budget alloué (N3)', fmtMoney(d.budgetAllocated)],
+    ['Budget alloué (Rectorat)', fmtMoney(d.budgetAllocated)],
     ['Recettes d’inscription (simulées)', fmtMoney(d.revenue)],
     ['Solde (alloué + recettes)', fmtMoney(d.budgetAllocated + d.revenue)],
   ])

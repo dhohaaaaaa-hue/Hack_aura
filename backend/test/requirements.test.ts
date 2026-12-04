@@ -17,7 +17,7 @@ const binary = (res: NodeJS.ReadableStream & { setEncoding: (e: string) => void;
 }
 
 describe('EV-02 — un refus renvoie le dossier à l’organisateur avec le motif', () => {
-  it('refus du doyen (N2) : statut « refusée », motif visible par l’organisateur, page publique absente', async () => {
+  it('refus du doyen : statut « refusée », motif visible par l’organisateur, page publique absente', async () => {
     const organizer = await login(ACCOUNTS.organizer)
     const dean = await login(ACCOUNTS.dean)
     const created = await organizer.post('/api/events').send({

@@ -6,6 +6,7 @@ import { CheckCircle2, ClipboardList, FilePlus2, FileText, Globe, Loader2, Messa
 import { toast } from 'sonner'
 import { DecisionButtons } from './decision-panel'
 import { EventManagement } from './event-management'
+import { LabOpinionsList } from './lab-avis'
 import { ProposalPdfActions } from './proposal-pdf-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
@@ -55,8 +56,10 @@ export function EventAdminDetail({ id }: { id: string }) {
   async function submit() {
     setSubmitting(true)
     try {
-      await apiFetch(`/events/${ev.id}/submit`, { method: 'POST' })
-      toast.success('Dossier transmis au Décanat', { description: 'Statut : En attente de validation N2.' })
+      const res = await apiFetch<ScientificEvent>(`/events/${ev.id}/submit`, { method: 'POST' })
+      toast.success('Proposition soumise', {
+        description: res.status === 'attente_avis' ? 'Statut : en attente de l’avis du directeur de laboratoire.' : 'Statut : en attente de la décision du doyen.',
+      })
       await refreshEvents()
     } catch (err) {
       toast.error('Transmission impossible', { description: errorMessage(err) })
@@ -114,7 +117,7 @@ export function EventAdminDetail({ id }: { id: string }) {
 
       <SectionCard
         title="Suivi de validation"
-        description="Organisateur → Doyen (N2) → Rectorat (N3) → Manifestation validée"
+        description="Organisateur → Directeur de laboratoire (avis) → Doyen (décision) → Rectorat (validation finale) → Publication"
         actions={<EventStatusBadge status={event.status} />}
       >
         <div className="flex flex-col gap-6">
@@ -128,13 +131,16 @@ export function EventAdminDetail({ id }: { id: string }) {
           <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             {[
               ['Responsable', event.responsible],
+              ...(event.organizerName ? [['Organisateur', event.organizerName]] : []),
+              ['Laboratoire', event.laboratory || '—'],
+              ...(event.departmentName ? [['Département', event.departmentName]] : []),
               ['Faculté', event.faculty],
               ['Dates', formatDateRange(event.startDate, event.endDate)],
               ['Lieu', event.location],
               ['Date limite de soumission', formatDate(event.submissionDeadline)],
               ['Soumise le', event.submittedAt ? formatDate(event.submittedAt.slice(0, 10)) : '—'],
               ['Budget prévisionnel', formatDZD(event.budget)],
-              ...(event.budgetAllocated != null ? [['Budget alloué (N3)', formatDZD(event.budgetAllocated)]] : []),
+              ...(event.budgetAllocated != null ? [['Budget alloué par le Rectorat', formatDZD(event.budgetAllocated)]] : []),
               ...(event.budgetCode ? [['Code budgétaire', event.budgetCode]] : []),
             ].map(([k, v]) => (
               <div key={k} className="flex flex-col gap-1">
@@ -186,6 +192,11 @@ export function EventAdminDetail({ id }: { id: string }) {
           {event.rejectionReason && (
             <SectionCard title={event.status === 'refusee' ? 'Motif du refus' : 'Corrections demandées'}>
               <p className="text-sm leading-relaxed text-destructive">{event.rejectionReason}</p>
+            </SectionCard>
+          )}
+          {event.status !== 'brouillon' && (
+            <SectionCard title="Avis du directeur de laboratoire" description="Document officiel versé au dossier, distinct de la proposition et de la décision du doyen.">
+              <LabOpinionsList event={event} />
             </SectionCard>
           )}
           <SectionCard title="Historique des décisions">
