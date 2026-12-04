@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      BASE_URL: http://localhost:3000
+      SMTP_HOST: mailhog
+      SMTP_PORT: "1025"
+      JWT_SECRET: change-me-in-production
+      URL_SECRET: change-me-too
+    volumes:
+      - r6-data:/app/server/data
+    depends_on: [mailhog]
+  # Serveur SMTP de test : les e-mails envoyés sont visibles sur http://localhost:8025
+  mailhog:
+    image: mailhog/mailhog
+    ports: ["8025:8025"]
+volumes:
+  r6-data:
