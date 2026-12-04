@@ -3,3 +3,4 @@ dashboard/dist/
 server/data/
 *.log
 .env
+*.tar.gz
