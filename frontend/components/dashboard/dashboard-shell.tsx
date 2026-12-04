@@ -121,12 +121,13 @@ function Notifications() {
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'relative size-9')}
-        aria-label={`Notifications${unread ? ` (${unread} non lues)` : ''}`}
       >
-        <Bell className="size-4.5" />
+        <span className="sr-only">Notifications</span>
+        <Bell className="size-4.5" aria-hidden />
         {unread > 0 && (
           <span className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-brand-red text-[10px] font-bold text-brand-red-foreground">
             {unread}
+            <span className="sr-only"> non lues</span>
           </span>
         )}
       </DropdownMenuTrigger>
@@ -171,11 +172,12 @@ function UserMenu() {
   const otherRoles = (user.roles ?? []).filter((r) => r !== user.role)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg p-1 pr-2 transition-colors hover:bg-muted" aria-label="Menu du profil">
-        <Avatar className="size-8">
+      <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg p-1 pr-2 transition-colors hover:bg-muted">
+        <span className="sr-only">Menu du profil :</span>
+        <Avatar className="size-8" aria-hidden>
           <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">{user.initials}</AvatarFallback>
         </Avatar>
-        <span className="hidden flex-col text-left leading-tight sm:flex">
+        <span className="sr-only flex-col text-left leading-tight sm:not-sr-only sm:flex">
           <span className="text-sm font-medium text-foreground">{user.name}</span>
           <span className="text-xs text-muted-foreground">{roleLabels[user.role]}</span>
         </span>

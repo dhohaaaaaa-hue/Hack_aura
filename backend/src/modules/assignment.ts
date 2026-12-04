@@ -2,7 +2,9 @@
  * M3 — Affectation automatique des évaluateurs.
  *
  * Règles (dans cet ordre) :
- *  1. Éligibles : membres du comité de la manifestation marqués « évaluateur » (le président n'évalue pas par défaut).
+ *  1. Éligibles : membres du comité de la manifestation marqués « évaluateur ». Sont exclus ceux qui voient
+ *     l'identité des auteurs, car ils ne peuvent pas évaluer en aveugle : président du comité, organisateur,
+ *     directeur du laboratoire organisateur (N4, mêmes droits que l'organisateur) et administrateur.
  *  2. Exclusion des évaluateurs appartenant à l'établissement d'un des auteurs (ou du déposant).
  *  3. Conflits d'intérêts : évaluateur auteur / déposant, co-auteur d'un des auteurs dans la même manifestation,
  *     conflit déclaré (table ConflictOfInterest), assignation précédemment déclinée.
@@ -23,6 +25,8 @@ export interface Candidate {
   institutionId: string | null
   institutionNames: string[] // nom + sigle de l'établissement, normalisés
   maxLoad: number | null
+  /** Voit les auteurs de la manifestation (président, organisateur, N4 du laboratoire, administrateur). */
+  seesAuthors?: boolean
 }
 
 export interface SubmissionForPlan {
@@ -54,6 +58,7 @@ const LABELS = 'ABCDEFGHIJKLMNOP'
 
 /** Raison d'exclusion (ou null si l'évaluateur est éligible pour cette soumission). */
 export function conflictReason(s: SubmissionForPlan, r: Candidate): string | null {
+  if (r.seesAuthors) return 'voit l’identité des auteurs (président, organisateur ou direction du laboratoire)'
   if (r.id === s.submitterId) return 'déposant de la soumission'
   const email = r.email.toLowerCase()
   if (s.authorEmails.includes(email)) return 'auteur de la soumission'
@@ -126,9 +131,19 @@ export async function loadPlanningData(eventId: string, submissionIds?: string[]
     where: { eventId, isEvaluator: true },
     include: { user: { include: { institution: true } } },
   })
+  // Personnes qui gèrent la manifestation et voient donc les auteurs (voir canManageEvent).
+  const managerRoles = await prisma.userRole.findMany({
+    where: {
+      userId: { in: members.map((m) => m.userId) },
+      OR: [{ role: 'ADMIN' }, ...(ev.laboratoryId ? [{ role: 'LAB_DIRECTOR' as const, laboratoryId: ev.laboratoryId }] : [])],
+    },
+    select: { userId: true },
+  })
+  const managers = new Set([ev.organizerId, ...managerRoles.map((r) => r.userId)])
   const reviewers: Candidate[] = members
     .filter((m) => m.user.isActive)
     .map((m) => ({
+      seesAuthors: m.role === 'PRESIDENT' || managers.has(m.userId),
       id: m.userId,
       email: (m.user.email ?? '').toLowerCase(),
       institutionId: m.user.institutionId,

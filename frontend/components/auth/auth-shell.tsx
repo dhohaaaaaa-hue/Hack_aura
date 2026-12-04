@@ -6,7 +6,7 @@ import { UniversityLogo } from '@/components/brand/logo'
 export function AuthShell({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1fr_1.05fr]">
-      <main className="flex flex-col px-6 py-8 md:px-12">
+      <main className="flex min-w-0 flex-col px-6 py-8 md:px-12">
         <Link href="/" className="flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" aria-hidden />
           Retour à l’accueil

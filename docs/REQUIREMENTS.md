@@ -1,6 +1,6 @@
 # R6 requirements checklist (CDC v6 PDF → code)
 
-Last checked: 4 December 2026, against the official PDF "Cahier des charges Hackathon — R6 Manifestations scientifiques" (10 pages).
+Last checked: 4 December 2026 (second audit, branch `tT`), against the official PDF "Cahier des charges Hackathon — R6 Manifestations scientifiques" (10 pages). Every ✅ below was re-run in this audit: `npm test` (97/97), `e2e/jury-scenario.mjs` (24/24) and `e2e/a11y-mobile.mjs` (23/23 pages), on a local install without Docker.
 
 Legend: ✅ implemented and covered by an automated test · 🟡 implemented, partial or covered only manually · ❌ not implemented.
 "Jury scenario" = the 22-step demo scenario of § 8, automated twice: through the API (`backend/test/scenario.test.ts`) and in Chromium through the UI (`e2e/jury-scenario.mjs`, 24/24 steps on 4 Dec 2026).
@@ -23,8 +23,8 @@ Legend: ✅ implemented and covered by an automated test · 🟡 implemented, pa
 |---|---|---|---|---|
 | CO-01 | Call published with themes, key dates, format; submissions refused after the deadline | ✅ | `submissions.ts` | `requirements.test.ts` (422 after deadline, nothing created) |
 | CO-02 | Online submission: title, abstract, keywords, authors + affiliations, full PDF; acknowledgment with a submission number | ✅ | `submissions.ts`, `frontend/app/espace/soumissions` | Scenario step 6 (number `XXX-0001` + notification) |
-| CO-03 | Automatic assignment of N evaluators (configurable, 2 by default), balanced load, no evaluator from the authors' institution | ✅ | `assignment.ts` | `unit.test.ts` (default 2, configurable N, balance, conflicts), scenario 7–8 |
-| CO-04 | Double blind enforced by the server, including API metadata; authors never see evaluators | ✅ | `serializers.ts` (role-filtered views), `pdf.ts` (PDF metadata stripped), signed URL points evaluators to the anonymized copy | Scenario 9 and 12; `requirements.test.ts` (signed URL → anonymized PDF without author metadata) |
+| CO-03 | Automatic assignment of N evaluators (configurable, 2 by default), balanced load, no evaluator from the authors' institution | ✅ | `assignment.ts`. Anyone who can see the authors (committee president, organizer, director of the organizing lab, administrator) is never assigned | `unit.test.ts` (default 2, configurable N, balance, conflicts, people who see authors), `double-blind.test.ts` (no same-institution or self assignment anywhere in the data), scenario 7–8 |
+| CO-04 | Double blind enforced by the server, including API metadata; authors never see evaluators | ✅ | `serializers.ts` (role-filtered views), `pdf.ts` (PDF metadata stripped), signed URL points evaluators to the anonymized copy | Scenario 9 and 12; `requirements.test.ts` (signed URL → anonymized PDF without author metadata); `double-blind.test.ts`: every evaluator and every author of the demo data, every route open to them, raw JSON and served PDF searched for the hidden identities |
 | CO-05 | Weighted criteria form, comment to authors, confidential comment to committee; global score computed | ✅ | `submissions.ts`, `EvaluationCriterion` | `unit.test.ts` (weighted /20), scenario 10 |
 | CO-06 | President dashboard: progress, scores, decision (accepted / rejected / minor revision); reminder of late evaluators | ✅ | `/espace/comite`, `dashboard.ts` `/committee/{id}/remind`, automatic reminders in `scheduler.ts` | `dashboard.test.ts` (progress without identities, reminder once per 24 h) |
 | CO-07 | Decision notification with anonymized report (no evaluator name) | ✅ | `evaluationReportPdf` | Scenario 12 (report says "Évaluateur A/B") |
@@ -42,16 +42,16 @@ Note: W2 says assignment happens "at closure". The platform assigns as soon as a
 | IN-04 | Personal PDF badge with QR; ATS scan confirms registration and payment | ✅ | `attendance.ts`, `/espace/presence` (camera or code) | Scenario 18–20 (second scan detected) |
 | IN-05 | Certificate PDF with verification QR, after the event, only for attendees marked present; public verification page | ✅ | `/verification?code=…` | `changes.test.ts` (locked before end, refused to absentees), scenario 21–22 |
 | IN-06 (bonus) | CSV export of registrants and check-in; present / registered statistics | ✅ | `registrations.ts` export, dashboard | `dashboard.test.ts` |
-| IN-07 (bonus) | University residence accommodation with a quota | ✅ | `bonus.ts` (M6, row lock against overbooking) | Manual |
+| IN-07 (bonus) | University residence accommodation with a quota | ✅ | `bonus.ts` (M6, row lock against overbooking) | `bonus.test.ts` (5 simultaneous requests for 2 rooms → 2 accepted, 3 refused; quota cannot drop below bookings; a cancellation frees a room) |
 
 ## M7: post-event (bonus)
 
-| ID | Requirement | Status | Where |
-|---|---|---|---|
-| PO-01 | Final versions and proceedings PDF with table of contents | ✅ | `bonus.ts` |
-| PO-02 | Archive proceedings in BIB (simulated API) | ✅ | `bonus.ts` |
-| PO-03 | Send proceedings to ASJP for indexing (simulated API) | ✅ | `bonus.ts` |
-| PO-04 | Automatic final report (participation, financial, scientific) sent to N2 and N3 | ✅ | `dashboard.ts`, tested in `dashboard.test.ts` |
+| ID | Requirement | Status | Where | Proof |
+|---|---|---|---|---|
+| PO-01 | Final versions and proceedings PDF with table of contents | ✅ | `bonus.ts` | `bonus.test.ts` (PDF generated from accepted papers, BibTeX with simulated DOIs) |
+| PO-02 | Archive proceedings in BIB (simulated API) | ✅ | `bonus.ts` | `bonus.test.ts` (refused before the PDF exists, then accepted, audited) |
+| PO-03 | Send proceedings to ASJP for indexing (simulated API) | ✅ | `bonus.ts` | `bonus.test.ts` |
+| PO-04 | Automatic final report (participation, financial, scientific) sent to N2 and N3 | ✅ | `dashboard.ts`, `bonus.ts` | `dashboard.test.ts`; `bonus.test.ts` (organizer, N2, N3 allowed; evaluator, author, ATS refused) |
 
 ## Roles and access (§ 3)
 
@@ -74,10 +74,10 @@ RBAC matrix: Events A1 ✗, A2 ✓, A3 ◎, N1 ◎, N2 ✓, N3 ✓, N4 ✓; Regi
 | Confidentiality: server-side double blind; PDF served by signed, temporary URL | ✅ | HMAC token, 5 minutes, no storage path or identity in the token (`storage.ts`, `files.ts`); tested |
 | Security: auth for private spaces, server-side rights, no card data, timestamped log | ✅ | httpOnly session, CSRF header, bcrypt, rate limits, `AuditLog`; only the simulated last 4 digits are kept |
 | Authenticity: receipts, badges, certificates carry a verifiable QR | ✅ | Public verification page masks the holder's name |
-| Responsive from 360 px, badge scan from a phone | 🟡 | Checked with Playwright screenshots in earlier phases; no automated test |
-| Performance: first paint < 2.5 s, public page withstands a peak (cache) | 🟡 | Anonymous public API responses cached 30 s (tested); load not measured |
+| Responsive from 360 px, badge scan from a phone | ✅ | `e2e/a11y-mobile.mjs`: 8 public pages (FR/EN/AR) and 15 private pages of 7 profiles, including the ATS scan page, at 360 px: no horizontal overflow, no JS error |
+| Performance: first display < 1.5 s, public page withstands a peak (cache) | 🟡 | Pages fully loaded (network idle) in 0.6–0.9 s on a local production build (`a11y-mobile.mjs` prints the times); anonymous public API responses cached 30 s (tested); no load test |
 | French required, English advised, Arabic RTL bonus | ✅ | Public site in FR/EN/AR; private spaces in French |
-| Accessibility: keyboard navigation and contrast (WCAG AA target) | 🟡 | shadcn/Radix components, labels and focus rings; no automated audit |
+| Accessibility: keyboard navigation and contrast (WCAG AA target) | ✅ | `e2e/a11y-mobile.mjs`: axe-core WCAG 2.0/2.1 A + AA rules report 0 violations on the 23 pages (contrast, labels, accessible names, keyboard-reachable scroll areas). Automated rules cover part of WCAG only; no manual screen-reader audit |
 | Resilience: gateway timeout keeps the registration pending, retry possible | ✅ | Test card `4000 0000 0000 0119`; payments stuck too long are expired by the scheduler |
 
 ## Deliverables (§ 8)
@@ -97,6 +97,7 @@ RBAC matrix: Events A1 ✗, A2 ✓, A3 ◎, N1 ◎, N2 ✓, N3 ✓, N4 ✓; Regi
 
 ## Open items
 
-1. EV-05 (bonus): simulated room booking API. Not started.
+1. EV-05 (bonus): simulated room booking API (R13). Not started.
 2. EV-06 (bonus): generate the program from accepted papers instead of manual entry.
-3. Automated accessibility and 360 px checks in CI.
+3. No CI pipeline: the test suites are run by hand (commands in the README).
+4. No load test of the public page (only the 30 s cache is tested).

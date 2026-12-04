@@ -209,10 +209,17 @@ Le tableau de bord du président (CO-06 : avancement, notes, relance des évalua
 
 | Commande | Dossier | Contenu |
 |---|---|---|
-| `npm test` | `backend/` | 89 tests (Vitest + Supertest) dont le scénario du jury et les critères d’acceptation du CDC (`test/requirements.test.ts`), sur une base `r6_test` dédiée |
+| `npm test` | `backend/` | 97 tests (Vitest + Supertest) dont le scénario du jury, les critères d’acceptation du CDC (`test/requirements.test.ts`), le double aveugle vérifié sur tout le jeu de démonstration (`test/double-blind.test.ts`) et les bonus M6/M7 (`test/bonus.test.ts`), sur une base `r6_test` dédiée |
 | `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/`, `dashboard/` | ESLint (config Next), TypeScript, build de production |
 | `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |
+| `node e2e/a11y-mobile.mjs` | racine | 23 pages (publiques FR/EN/AR et espaces de 7 profils) à 360 px : aucun débordement, aucune violation axe-core WCAG 2.1 A/AA, aucune erreur JavaScript |
+
+Les deux scripts `e2e/` demandent l’API et le site démarrés (`./scripts/dev.sh`) et le jeu de démonstration chargé ; installez leurs dépendances une fois avec `cd e2e && npm install && npx playwright install chromium`.
+
+## Règle d’affectation et double aveugle
+
+Une personne qui voit l’identité des auteurs d’une manifestation ne peut pas évaluer en aveugle : le président du comité, l’organisateur, le directeur du laboratoire organisateur (N4, mêmes droits que l’organisateur) et l’administrateur ne sont jamais affectés comme évaluateurs, même s’ils sont membres du comité. L’affectation manuelle les affiche comme non éligibles avec ce motif.
 
 Les tests backend utilisent la base définie par `TEST_DATABASE_URL` (par défaut `postgresql://r6:r6pass@localhost:5432/r6_test`).
 

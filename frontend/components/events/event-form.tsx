@@ -447,7 +447,7 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
       </div>
 
       <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="ghost" className="h-10 px-4" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>
             <ArrowLeft aria-hidden />
             Précédent

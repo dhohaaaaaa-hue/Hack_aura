@@ -19,6 +19,33 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 9 | Évolutions demandées le 4 décembre : comptes en base et connexion par matricule, laboratoire « Autre », tarif négocié, badge unique, attestation après la fin, suppression des notes | Terminé (PR à relire) |
 | 11 | Audit complet contre le PDF (`docs/REQUIREMENTS.md`), URL signées et temporaires pour les manuscrits, cache de la page publique, installation sans Docker (`scripts/setup-local.sh`, `scripts/dev.sh`), jeu de démo à 30 inscrits CIIA, tests des critères d’acceptation restants | Terminé (PR à relire) |
 | 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire), confronté au PDF du cahier des charges |
+| 11 | Second audit contre le PDF : tout relancé sans Docker, faille du double aveugle corrigée, 360 px et WCAG AA vérifiés et corrigés, tests M6/M7 | Terminé (voir ci-dessous) |
+
+## Phase 11 — second audit contre le PDF (branche `tT`, 4 décembre 2026)
+
+Point de départ : `main` + commit d’audit `71811dc` (URL signées, cache public, installation sans Docker). La réécriture « v2 » de la branche `claude/project-thread-9i2hkm` (commit `efa9d36`, qui supprimait l’application existante) n’est **pas** reprise.
+
+Tout a été relancé sur une installation sans Docker (`./scripts/setup-local.sh`, PostgreSQL 16 et Node 22 locaux) :
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Tests backend | `cd backend && npm test` | 97/97 (9 fichiers) |
+| Lint et typage backend | `npm run lint`, `npm run typecheck` | 0 erreur |
+| Lint, typage, build | `pnpm lint`, `pnpm typecheck`, `pnpm build` (`frontend/`, `dashboard/`) | 0 erreur, builds réussis |
+| Scénario du jury dans Chromium | `node e2e/jury-scenario.mjs` | 24/24 étapes |
+| 360 px et accessibilité | `node e2e/a11y-mobile.mjs` | 23/23 pages : 0 débordement, 0 violation axe-core WCAG 2.1 A/AA |
+| Sonde double aveugle sur l’API démarrée | script ad hoc, puis `test/double-blind.test.ts` | aucune fuite après correction |
+
+Défauts trouvés et corrigés :
+
+- **Double aveugle (CO-03/CO-04)** : le directeur du laboratoire organisateur (N4, mêmes droits que l’organisateur, donc accès aux auteurs) était membre évaluateur de la CIIA 2027 et recevait 5 affectations. L’algorithme exclut désormais toute personne qui voit les auteurs (président, organisateur, N4 du laboratoire, administrateur). Affectations CIIA : 6/6/6/6, sans avertissement.
+- **Contraste (WCAG 1.4.3)** : onglets inactifs de la page publique à 4,19:1 ; passés à la couleur `muted-foreground` (≥ 4,5:1).
+- **360 px** : débordement de 34 px sur `/connexion`, de 153 px sur le tableau de bord de l’organisateur (graphique dans une grille), de 17 px sur le formulaire de proposition (boutons).
+- **Noms accessibles (WCAG 2.5.3)** : boutons « Notifications » et « Menu du profil » ; tableaux défilants inaccessibles au clavier.
+
+Nouveaux tests : `backend/test/double-blind.test.ts` (tout le jeu de démonstration), `backend/test/bonus.test.ts` (M6 : quota sous requêtes simultanées ; M7 : actes, BIB, ASJP, rapport final), cas « voit les auteurs » dans `unit.test.ts`, `e2e/a11y-mobile.mjs`.
+
+Reste ouvert : EV-05 (bonus, salles R13 simulées) non commencé ; EV-06 (bonus) programme saisi à la main ; pas de test de charge ; pas d’intégration continue.
 
 ## Vérifications exécutées (4 décembre 2026)
 

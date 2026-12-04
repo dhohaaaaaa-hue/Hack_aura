@@ -80,7 +80,7 @@ function OrganisateurDashboard() {
         <StatCard label="Inscriptions reçues" value={registrations.filter((r) => mineIds.includes(r.eventId) && r.status !== 'annulee').length} icon={Users} />
         <StatCard label="Communications reçues" value={mine.reduce((s, e) => s + (e.papersCount ?? 0), 0) || papers.filter((p) => mineIds.includes(p.eventId)).length} icon={FileText} accent="red" />
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <EventsQuickList title="Mes manifestations" events={mine.slice(0, 5)} empty="Aucune manifestation pour le moment." />
         <RecentActivity items={historyActivities(mine)} />
       </div>
@@ -128,11 +128,11 @@ function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'a
         <StatCard label="Refusées" value={refused.length} icon={XCircle} accent="navy" />
         <StatCard label="Budget validé" value={formatDZD(budget)} hint="Budget alloué (N3)" icon={Coins} />
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <EventsQuickList title="Demandes en attente" events={pending} empty="Aucune demande en attente. Tout est à jour." href="/espace/validations" />
         <StatusDistribution events={pool} />
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <ActivityChart title="Activité de l’université" />
         <RecentActivity items={historyActivities(pool)} />
       </div>
