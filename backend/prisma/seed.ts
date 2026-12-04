@@ -82,6 +82,10 @@ async function main() {
 
   const fsi = await prisma.faculty.create({ data: { name: 'Faculté des Sciences de l’Ingéniorat', institutionId: ubma.id } })
   const fs_ = await prisma.faculty.create({ data: { name: 'Faculté des Sciences', institutionId: ubma.id } })
+  // Facultés réelles de l'UBMA, organisatrices des manifestations publiées sur leurs sites (voir « Manifestations réelles » plus bas)
+  const ftec = await prisma.faculty.create({ data: { name: 'Faculté de Technologie', institutionId: ubma.id } })
+  const fsecg = await prisma.faculty.create({ data: { name: 'Faculté des Sciences Économiques, Commerciales et des Sciences de Gestion', institutionId: ubma.id } })
+  const depEco = await prisma.department.create({ data: { name: 'Département des Sciences Économiques', facultyId: fsecg.id } })
   const depInfo = await prisma.department.create({ data: { name: 'Département d’Informatique', facultyId: fsi.id } })
   const depElec = await prisma.department.create({ data: { name: 'Département d’Électrotechnique', facultyId: fsi.id } })
   const depPhys = await prisma.department.create({ data: { name: 'Département de Physique', facultyId: fs_.id } })
@@ -535,6 +539,112 @@ async function main() {
     [daysFromNow(-95).toISOString().slice(0, 10), 'N2_FACULTY', 'APPROVE', 'PENDING_N2', 'PENDING_N3', 'Avis favorable.', (await prisma.user.findUniqueOrThrow({ where: { email: 'doyen.fs@univ-annaba.dz' } })).id],
     [daysFromNow(-90).toISOString().slice(0, 10), 'N3_RECTORATE', 'APPROVE', 'PENDING_N3', 'APPROVED', 'Validée.', rectorate.id],
   ])
+
+  // ───────── Manifestations réelles de l'UBMA (2026) ─────────
+  // Reprises des pages officielles (sources citées dans chaque description). Aucune inscription,
+  // aucun paiement ni aucune validation n'est inventé pour elles : budget non communiqué (0), pas d'historique.
+  const cellule = await mk({ email: 'manifestations@univ-annaba.dz', first: 'Cellule', last: 'Manifestations scientifiques', position: 'Publication des manifestations de l’université', inst: ubma.id, roles: [{ role: 'ORGANIZER' }] })
+  const real = (data: Record<string, unknown> & { startDate: Date }, themes: string[], themesEn?: string[]) =>
+    event({ organizerId: cellule.id, budgetRequested: 0, status: 'APPROVED', publishedAt: new Date(data.startDate.getTime() - 60 * 86400_000), ...data } as never, themes, { PRESENTER: 0, LISTENER: 0, STUDENT: 0, STAFF: 0 }, themesEn)
+  await real(
+    {
+      slug: 'iacdd-2026',
+      title: 'Séminaire national « L’IA au service de la construction et du développement durable » (IACDD 2026)',
+      titleEn: 'National Seminar on AI in the Service of Construction and Sustainable Development (IACDD 2026)',
+      type: 'SEMINAR',
+      description:
+        'Séminaire national réunissant chercheurs, experts et praticiens de toute l’Algérie pour montrer comment l’intelligence artificielle améliore la conception, la gestion et le suivi des projets de construction, au service de bâtiments plus performants, d’infrastructures plus résilientes et d’une construction bas carbone. Participation gratuite : les frais sont pris en charge par les organisateurs. Articles de 4 pages exactement (gabarit de la conférence). Source : https://sites.google.com/view/iacdd2026-annaba',
+      descriptionEn:
+        'National seminar gathering experts, researchers and practitioners from across Algeria on how AI can improve the design, management and monitoring of construction projects. Participation is free of charge. Source: https://sites.google.com/view/iacdd2026-annaba',
+      objectives: [
+        'Montrer l’apport de l’IA à la conception, à la gestion et au suivi des projets de construction.',
+        'Favoriser des bâtiments plus performants, des infrastructures plus résilientes et une empreinte carbone réduite.',
+        'Construire des partenariats et une feuille de route pour l’adoption de l’IA dans la construction en Algérie.',
+      ],
+      startDate: d('2026-04-27'),
+      endDate: d('2026-04-28'),
+      location: 'Université Badji Mokhtar – Annaba, campus de Sidi Amar',
+      cover: '/images/event-systemes.jpg',
+      contactEmail: 'iacdd2026@univ-annaba.dz',
+      responsibleName: 'Pr. Badreddine Sbartai (président de la conférence)',
+      facultyId: ftec.id,
+      laboratoryOther: 'Faculté de Technologie — équipe géotechnique du LMGE',
+      cfpPublished: true,
+      submissionOpenAt: d('2026-02-10'),
+      submissionDeadline: d('2026-03-15'),
+      notificationDate: d('2026-03-15'),
+      submissionInstructions: 'Articles complets de 4 pages exactement, au gabarit de la conférence.',
+    },
+    ['Méthodes et technologies de construction durable', 'Géotechnique', 'Bâtiments performants et bas carbone', 'Construction métallique et structures mixtes'],
+    ['Sustainable construction methods and technology', 'Geotechnical engineering', 'High-performance and low-carbon buildings', 'Steel construction and mixed structures'],
+  )
+  await real(
+    {
+      slug: 'annaba-innovation-days-2026',
+      title: 'Annaba Innovation Days — 3e édition',
+      titleEn: 'Annaba Innovation Days — 3rd edition',
+      type: 'COMPETITION',
+      description:
+        'Concours du meilleur projet innovant en robotique et systèmes intelligents, ouvert aux étudiants en ingénierie et technologie des établissements algériens et des universités tunisiennes frontalières (accord 5+5). Formations préalables en CAO, impression 3D, systèmes embarqués et robotique ; évaluation scientifique et potentiel commercial (produit ou startup). Les trois premiers projets sont primés. Source : affiche officielle relayée par l’Université de Souk Ahras (https://univ-soukahras.dz/en/faculte/st/a/124887).',
+      objectives: ['Récompenser le meilleur projet innovant en robotique et systèmes intelligents.', 'Encourager la transformation des projets étudiants en produits ou en startups.'],
+      startDate: d('2026-05-18'),
+      endDate: d('2026-05-19'),
+      location: 'Université Badji Mokhtar – Annaba, Faculté de Technologie',
+      cover: '/images/event-informatique.jpg',
+      contactEmail: 'annaba.innovdays@gmail.com',
+      responsibleName: 'Pr. Samir Benmoussa, doyen de la Faculté de Technologie (coordinateur du concours)',
+      facultyId: ftec.id,
+    },
+    ['Robotique', 'Intelligence artificielle', 'Systèmes embarqués'],
+    ['Robotics', 'Artificial intelligence', 'Embedded systems'],
+  )
+  await real(
+    {
+      slug: 'hackathon-technologie-dd-2026',
+      title: 'Hackathon « Technologie et développement durable »',
+      titleEn: 'Hackathon on Technology and Sustainable Development',
+      type: 'COMPETITION',
+      description:
+        'Hackathon national organisé par l’Université Badji Mokhtar – Annaba et ouvert aux universités tunisiennes frontalières dans le cadre de l’accord 5+5. Source : https://univ-soukahras.dz/en/faculte/st/a/124887 (le programme détaillé n’a pas pu être consulté).',
+      startDate: d('2026-06-23'),
+      endDate: d('2026-06-25'),
+      location: 'Université Badji Mokhtar – Annaba',
+      cover: '/images/hero-conference.jpg',
+      contactEmail: 'contact@univ-annaba.dz',
+      responsibleName: 'Université Badji Mokhtar – Annaba',
+      facultyId: ftec.id,
+    },
+    ['Technologie', 'Développement durable'],
+    ['Technology', 'Sustainable development'],
+  )
+  await real(
+    {
+      slug: 'forum-energies-renouvelables-2026',
+      title: 'Forum scientifique national : les énergies renouvelables, levier de la sécurité énergétique à l’ère de l’intelligence artificielle',
+      titleEn: 'National Scientific Forum on Renewable Energies as a Key Element for Achieving Energy Security in the Era of Artificial Intelligence',
+      type: 'NATIONAL_CONFERENCE',
+      description:
+        'Forum national de la Faculté des Sciences Économiques, Commerciales et des Sciences de Gestion consacré au rôle des énergies renouvelables dans la sécurité énergétique de l’Algérie et à l’apport de l’intelligence artificielle. Communications en arabe, anglais ou français. Source : https://facsceg.univ-annaba.dz/the-national-scientific-forum-on-renewable-energies-as-a-key-element-for-achieving-energy-security-in-the-era-of-artificial-intelligence-a-glimpse-of-the-event/',
+      startDate: d('2026-09-26'),
+      endDate: d('2026-09-26'),
+      location: 'Université Badji Mokhtar – Annaba, Faculté des Sciences Économiques, Commerciales et des Sciences de Gestion',
+      cover: '/images/event-energie.jpg',
+      contactEmail: 'energyr374@gmail.com',
+      responsibleName: 'Département des Sciences Économiques — Faculté SECG',
+      facultyId: fsecg.id,
+      departmentId: depEco.id,
+      cfpPublished: true,
+      submissionDeadline: d('2026-07-20'),
+      notificationDate: d('2026-09-10'),
+    },
+    [
+      'Fondements théoriques de la sécurité énergétique, de la transition énergétique et des énergies renouvelables',
+      'Les énergies renouvelables en Algérie : réalité, perspectives et défis',
+      'Le rôle des énergies renouvelables dans la sécurité énergétique',
+      'Applications de l’intelligence artificielle aux énergies renouvelables',
+      'Expériences pionnières de transition vers les énergies renouvelables',
+    ],
+  )
 
   // ───────── Soumissions CIIA 2027 : 12 communications, 3 établissements ─────────
   console.log('→ Soumissions et affectation automatique…')

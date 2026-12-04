@@ -54,6 +54,10 @@ Confrontation au cahier des charges (PDF reçu le 4 décembre) :
 - PO-04 / W4 « rapport final envoyé à N2 et N3 » : lien vers le rapport final PDF pour le Rectorat, le doyen, l’organisateur et le N4.
 - Le CDC ne parle pas d’objectifs annuels : ajout conservé, géré par le Rectorat et l’administrateur seulement.
 
+## Données réelles de l’UBMA (4 décembre 2026)
+
+Quatre manifestations réelles de 2026, relevées sur les sites de l’université et de ses facultés, sont ajoutées au jeu de démonstration avec leur source dans la description : IACDD 2026 (Faculté de Technologie, 27–28 avril), Annaba Innovation Days 3e édition (18–19 mai), Hackathon « Technologie et développement durable » (23–25 juin) et le forum national sur les énergies renouvelables et la sécurité énergétique (Faculté SECG, 26 septembre). Aucune inscription, aucun paiement ni aucune validation n’est inventé pour elles. CCA’2026 n’est pas retenue : elle est organisée par l’École nationale supérieure de cybersécurité (Alger), pas par l’UBMA. Les manifestations fictives restent nécessaires au scénario du jury (appel à communications ouvert, circuit de validation, présences).
+
 ## Phase 9 — vérifications exécutées (4 décembre 2026)
 
 | Vérification | Commande | Résultat |
