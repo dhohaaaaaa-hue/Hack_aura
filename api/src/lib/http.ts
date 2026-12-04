@@ -87,7 +87,7 @@ export function route(
       const out = await handler({ req, res, body, query, params: req.params as Record<string, string>, user: req.user ?? null })
       if (!res.headersSent) {
         if (out === undefined) res.status(opts.status ?? 204).end()
-        else res.status(opts.status ?? 200).json(out)
+        else res.status((res.locals.status as number | undefined) ?? opts.status ?? 200).json(out)
       }
     } catch (e) {
       next(e)

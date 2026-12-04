@@ -70,6 +70,8 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 /** Protection CSRF : un formulaire d'un autre site ne peut pas ajouter cet en-tête. */
 export function csrfGuard(req: Request, _res: Response, next: NextFunction) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next()
+  // Le webhook de paiement vient de la passerelle (serveur à serveur) : il est authentifié par signature HMAC.
+  if (req.path === '/payments/webhook') return next()
   if (!req.get('x-r6-client')) return next(forbidden('En-tête X-R6-Client manquant (protection CSRF).'))
   next()
 }

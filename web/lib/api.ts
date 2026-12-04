@@ -20,11 +20,11 @@ function withQuery(path: string, query?: Query) {
 }
 
 /** Appel de l'API (même origine) avec le cookie de session et l'en-tête anti-CSRF. */
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; query?: Query; form?: FormData } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; query?: Query; form?: FormData; headers?: Record<string, string> } = {}): Promise<T> {
   const res = await fetch(`/api${withQuery(path, opts.query)}`, {
     method: opts.method ?? (opts.body || opts.form ? 'POST' : 'GET'),
     credentials: 'include',
-    headers: { 'X-R6-Client': 'web', ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { 'X-R6-Client': 'web', ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...opts.headers },
     body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
   })
   if (res.status === 204) return undefined as T
@@ -36,8 +36,8 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Une erreur est survenue. Réessayez.')
 
 /** Téléchargement d'un fichier (PDF, CSV) : l'URL peut être signée et temporaire. */
-export async function download(path: string, fallbackName: string) {
-  const res = await fetch(path.startsWith('/api') ? path : `/api${path}`, { credentials: 'include', headers: { 'X-R6-Client': 'web' } })
+export async function download(path: string, fallbackName: string, headers: Record<string, string> = {}) {
+  const res = await fetch(path.startsWith('/api') ? path : `/api${path}`, { credentials: 'include', headers: { 'X-R6-Client': 'web', ...headers } })
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     throw new ApiError(res.status, data?.error?.code ?? 'HTTP', data?.error?.message ?? 'Téléchargement impossible.')

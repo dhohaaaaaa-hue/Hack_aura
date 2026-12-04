@@ -50,6 +50,21 @@ export function canManage(u: CurrentUser, ev: Pick<Event, 'organizerId' | 'labor
   return u.profile === 'N4_LAB_DIRECTOR' && !!ev.laboratoryId && ev.laboratoryId === u.laboratoryId
 }
 
+/** Lecture des inscriptions d'un événement (◎ pour N1–N4, ✓ pour l'organisateur et l'ATS). */
+export function canSeeRegistrations(u: CurrentUser, ev: Pick<Event, 'organizerId' | 'laboratoryId' | 'facultyId' | 'departmentId'>) {
+  if (canManage(u, ev)) return true
+  switch (u.profile) {
+    case 'A3_ATS':
+    case 'N3_RECTORATE':
+      return true
+    case 'N2_FACULTY':
+      return u.facultyId === ev.facultyId
+    case 'N1_DEPARTMENT':
+      return !!u.departmentId && u.departmentId === ev.departmentId
+  }
+  return false
+}
+
 /** Lecture d'un dossier d'événement (hors page publique). */
 export async function canRead(u: CurrentUser, ev: Pick<Event, 'id' | 'organizerId' | 'laboratoryId' | 'facultyId' | 'departmentId'>) {
   if (canManage(u, ev)) return true

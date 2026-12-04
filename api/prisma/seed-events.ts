@@ -1,9 +1,12 @@
 /* Événements de démonstration (CDC § 6), complétés à chaque phase. */
+import crypto from 'node:crypto'
 import { prisma } from '../src/db.js'
-import type { Prisma } from '../src/generated/prisma/client.js'
+import type { Category, Prisma } from '../src/generated/prisma/client.js'
+import { randomCode } from '../src/lib/format.js'
 import { weightedTotal } from '../src/lib/assignment.js'
 import { anonymizePdf, buildPdf } from '../src/lib/pdf.js'
 import { saveFile } from '../src/lib/storage.js'
+import { accessKeyFor } from '../src/modules/registrations.js'
 import { autoAssign } from '../src/modules/submissions.js'
 
 const daysFromNow = (n: number) => {
@@ -172,6 +175,7 @@ export async function seedDemoEvents(ctx: any) {
   )
   await prisma.activityLog.createMany({ data: logs })
   await seedSubmissions(ctx, ciia.id)
+  await seedRegistrations(ctx, ciia.id)
   return { ciia }
 }
 
@@ -256,4 +260,79 @@ async function seedSubmissions(ctx: any, eventId: string) {
   }
   await prisma.submission.update({ where: { id: subs[0].id }, data: { status: 'ACCEPTED', decisionNote: 'Acceptée pour une présentation orale.', decidedAt: daysFromNow(-1) } })
   await prisma.submission.update({ where: { id: subs[1].id }, data: { status: 'MINOR_REVISION', decisionNote: 'Merci d’intégrer les remarques des évaluateurs.', decidedAt: daysFromNow(-1) } })
+}
+
+// ───────── 30 inscriptions sur 3 catégories (CDC § 6) ─────────
+
+const PEOPLE: Array<[string, string, string]> = [
+  ['Amina', 'Boudiaf', 'Université Badji Mokhtar – Annaba'], ['Riad', 'Saadi', 'USTHB – Alger'], ['Nesrine', 'Hadjadj', 'Université de Constantine 1'],
+  ['Mehdi', 'Larbi', 'Université 8 Mai 1945 – Guelma'], ['Lina', 'Cherif', 'Université Badji Mokhtar – Annaba'], ['Sofiane', 'Belkacem', 'Université de Sétif 1'],
+  ['Kenza', 'Rahmani', 'École nationale polytechnique'], ['Hichem', 'Ziani', 'Université Badji Mokhtar – Annaba'], ['Meriem', 'Bensalem', 'Université de Béjaïa'],
+  ['Anis', 'Djeddi', 'USTHB – Alger'], ['Ikram', 'Toumi', 'Université Badji Mokhtar – Annaba'], ['Bilal', 'Kaci', 'Université d’Oran 1'],
+  ['Selma', 'Boukhari', 'Université de Tlemcen'], ['Nassim', 'Ferhat', 'Université Badji Mokhtar – Annaba'], ['Feriel', 'Messaoudi', 'Université de Skikda'],
+  ['Adel', 'Haddad', 'Université de Batna 2'], ['Chaima', 'Ait Ali', 'Université de Tizi Ouzou'], ['Rami', 'Bouzidi', 'Université Badji Mokhtar – Annaba'],
+  ['Yousra', 'Mekki', 'Université de Constantine 2'], ['Islem', 'Gacem', 'Université Badji Mokhtar – Annaba'], ['Hana', 'Slimani', 'Université El Tarf'],
+  ['Walid', 'Benali', 'Université de Biskra'], ['Sarah', 'Lounis', 'Université Badji Mokhtar – Annaba'], ['Oussama', 'Brahimi', 'USTHB – Alger'],
+  ['Dounia', 'Kherbache', 'Université de Souk Ahras'], ['Ayoub', 'Mebarki', 'Université Badji Mokhtar – Annaba'], ['Rania', 'Zouaoui', 'Université de Jijel'],
+  ['Karim', 'Ouali', 'USTHB – Alger'],
+]
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function seedRegistrations(ctx: any, eventId: string) {
+  const { users } = ctx
+  const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: { fees: true } })
+  const price = (c: Category) => ev.fees.find((f) => f.category === c)!.amount
+  const ascii = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '')
+  const people = [
+    { firstName: users.author.firstName, lastName: users.author.lastName, email: users.author.email, institution: 'Université 8 Mai 1945 – Guelma', userId: users.author.id, category: 'PRESENTER' as Category },
+    { firstName: users.student.firstName, lastName: users.student.lastName, email: users.student.email, institution: 'Université Badji Mokhtar – Annaba', userId: users.student.id, category: 'STUDENT' as Category },
+    ...PEOPLE.map(([firstName, lastName, institution], i) => ({
+      firstName,
+      lastName,
+      institution,
+      email: `${ascii(firstName)[0]}.${ascii(lastName)}@exemple.dz`,
+      userId: null,
+      // 8 présentateurs, 14 auditeurs, 8 étudiants au total
+      category: (i < 7 ? 'PRESENTER' : i < 21 ? 'ATTENDEE' : 'STUDENT') as Category,
+    })),
+  ]
+  const year = ev.startDate.getUTCFullYear()
+  const providers = ['CIB', 'EDAHABIA', 'SATIM'] as const
+  for (const [i, p] of people.entries()) {
+    const paid = i < 24 // 24 payées, 6 en attente (dont 3 après un échec)
+    const createdAt = daysFromNow(-25 + Math.floor(i / 2))
+    const paidAt = new Date(createdAt.getTime() + 15 * 60_000)
+    const reference = `INS-${year}-${randomCode(6)}`
+    const reg = await prisma.registration.create({
+      data: {
+        reference,
+        eventId,
+        ...p,
+        amount: price(p.category),
+        status: paid ? 'PAID' : 'PENDING_PAYMENT',
+        paidAt: paid ? paidAt : null,
+        accessTokenHash: crypto.createHash('sha256').update(accessKeyFor(reference)).digest('hex'),
+        qrToken: crypto.randomBytes(18).toString('base64url'),
+        createdAt,
+      },
+    })
+    const tx = (status: 'SUCCEEDED' | 'FAILED', at: Date, failureReason?: string) => ({
+      reference: `TX-${randomCode(10)}`,
+      idempotencyKey: crypto.randomUUID(),
+      registrationId: reg.id,
+      provider: providers[i % 3],
+      amount: reg.amount,
+      status,
+      failureReason,
+      cardLast4: status === 'SUCCEEDED' ? '4242' : '0002',
+      webhookCount: 1,
+      createdAt: at,
+      completedAt: at,
+    })
+    if (i % 8 === 3 || i >= 27) await prisma.transaction.create({ data: tx('FAILED', new Date(createdAt.getTime() + 5 * 60_000), 'Paiement refusé par la banque (solde insuffisant)') })
+    if (paid) {
+      await prisma.transaction.create({ data: tx('SUCCEEDED', paidAt) })
+      await prisma.document.create({ data: { kind: 'RECEIPT', eventId, registrationId: reg.id, verificationCode: randomCode(12), createdAt: paidAt } })
+    }
+  }
 }

@@ -8,7 +8,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | 2 | M1 création et validation N2/N3, comité scientifique | Terminé |
 | 3 | M2 page publique | Terminé |
 | 4 | M3 appel à communications et évaluation en double aveugle | Terminé |
-| 5 | M4 inscriptions et paiement simulé | À faire |
+| 5 | M4 inscriptions et paiement simulé | Terminé |
 | 6 | M5 badges QR et attestations | À faire |
 | 7 | Bonus | À faire |
 
@@ -62,4 +62,21 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | Révisions (bonus) | non fait : la décision « révision mineure » est enregistrée, sans dépôt d’une nouvelle version |
 
 `cd api && npm test` : 45/45.
+
+## Phase 5 — M4 : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| IN-01 inscription en ligne par catégorie, tarif selon la catégorie | `api/test/m4-registration.test.ts` (3 000 / 2 000 / 500 DA) ; Chromium à 360 px : le montant affiché suit la catégorie choisie |
+| Inscription sans compte, ou rattachée au compte connecté | clé personnelle (lien e-mail, seule l’empreinte est stockée) ; test : un compte retrouve son inscription, un autre utilisateur est refusé |
+| IN-02 passerelle SATIM / CIB / Edahabia simulée avec succès ou échec | page `/paiement/{ref}` ; cartes de test uniquement (une vraie carte est refusée) ; webhook signé HMAC |
+| Un échec laisse l’inscription « en attente de paiement », sans doublon au nouvel essai | test W3 : refus, banque sans réponse, puis succès → 1 inscription, 1 transaction réussie, 1 reçu ; Chromium : refus puis succès |
+| Idempotence | même clé d’idempotence → même transaction ; webhook rejoué sans effet ; deux succès simultanés → un seul encaissé (verrou sur l’inscription) |
+| Résilience : passerelle sans réponse | la transaction reste en attente, l’inscription aussi ; un nouvel essai abandonne l’ancien |
+| IN-03 reçu PDF avec montant, date, référence de transaction | test du contenu ; QR Code vers `/verification/{code}` ; vérification publique testée (sans e-mail) |
+| Aucune donnée de carte stockée | seuls les 4 derniers chiffres arrivent par le webhook |
+| IN-06 (bonus) liste des inscrits exportable en CSV, statistiques | panneau « Inscriptions » de la fiche événement ; CSV protégé contre l’injection de formules ; accès organisateur, ATS, N1–N3 (lecture) ; étudiant et autre faculté refusés |
+| Données de démo | 30 inscriptions CIIA : 8 présentateurs, 14 auditeurs, 8 étudiants ; 24 payées, 6 en attente (dont 3 après un échec) |
+
+`cd api && npm test` : 52/52.
 

@@ -7,7 +7,7 @@ import { day, fullName, num, randomCode, slugify } from '../lib/format.js'
 import { route } from '../lib/http.js'
 import { log } from '../lib/log.js'
 import { notify } from '../lib/notify.js'
-import { assertRead, canManage, canPropose } from '../lib/rbac.js'
+import { assertRead, canManage, canPropose, canSeeRegistrations } from '../lib/rbac.js'
 import type { Event, EventStatus, Prisma } from '../generated/prisma/client.js'
 
 export const eventsRouter = Router()
@@ -107,6 +107,7 @@ export function serializeEvent(ev: FullEvent, user: CurrentUser | null) {
           submit: manage && (ev.status === 'DRAFT' || ev.status === 'REJECTED'),
           validateN2: ev.status === 'PENDING_N2' && user.profile === 'N2_FACULTY' && user.facultyId === ev.facultyId,
           validateN3: ev.status === 'PENDING_N3' && user.profile === 'N3_RECTORATE',
+          registrations: canSeeRegistrations(user, ev),
         }
       : undefined,
   }

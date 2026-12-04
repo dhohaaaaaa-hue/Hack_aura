@@ -11,7 +11,7 @@ export const badRequest = (m: string, d?: unknown) => new HttpError(400, 'BAD_RE
 export const unauthorized = (m = 'Authentification requise.') => new HttpError(401, 'UNAUTHORIZED', m)
 export const forbidden = (m = 'Accès refusé.') => new HttpError(403, 'FORBIDDEN', m)
 export const notFound = (m = 'Ressource introuvable.') => new HttpError(404, 'NOT_FOUND', m)
-export const conflict = (m: string) => new HttpError(409, 'CONFLICT', m)
+export const conflict = (m: string, code = 'CONFLICT') => new HttpError(409, code, m)
 export const unprocessable = (m: string) => new HttpError(422, 'BUSINESS_RULE', m)
 
 /** Format d'erreur unique : { error: { code, message, details? } }. */
