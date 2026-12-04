@@ -1,13 +1,23 @@
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export function Stepper({ steps, current }: { steps: string[]; current: number }) {
+export function Stepper({
+  steps,
+  current,
+  stepLabel = (i, n) => `Étape ${i} sur ${n}`,
+  ariaLabel = 'Progression du formulaire',
+}: {
+  steps: string[]
+  current: number
+  stepLabel?: (i: number, n: number) => string
+  ariaLabel?: string
+}) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs font-medium text-muted-foreground md:hidden">
-        Étape {current + 1} sur {steps.length} · <span className="text-foreground">{steps[current]}</span>
+        {stepLabel(current + 1, steps.length)} · <span className="text-foreground">{steps[current]}</span>
       </p>
-      <ol className="flex items-center gap-2" aria-label="Progression du formulaire">
+      <ol className="flex items-center gap-2" aria-label={ariaLabel}>
         {steps.map((s, i) => {
           const done = i < current
           const active = i === current

@@ -15,7 +15,7 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 5 | M4 inscriptions et paiement simulé, M5 badges, présences, attestations, vérification ; M6 et M7 (bonus) | Terminé |
 | 6 | Frontend branché sur l’API réelle (suppression des données fictives), comptes, profil, ESLint | Terminé |
 | 7 | Scénario du jury dans le navigateur, Docker Compose + MailHog, README, documentation | Terminé (PR à relire) |
-| 8 | Pages en anglais supplémentaires, arabe (RTL) en bonus | À faire |
+| 8 | Site public en français, anglais et arabe (RTL) : accueil, agenda, fiche, inscription, paiement, vérification | Terminé |
 
 ## Vérifications exécutées (4 décembre 2026)
 
@@ -31,6 +31,8 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | Images Docker | `docker build` backend et frontend | Réussi |
 | Pile Docker Compose (Postgres, API, frontend, MailHog) | `docker compose up` | 4 services démarrés, API saine, données de démonstration chargées |
 | Scénario du jury dans Chromium, pile Docker | `node e2e/jury-scenario.mjs http://localhost:3000` | 24/24 étapes ; 31 e-mails reçus dans MailHog |
+| Scénario du jury après la phase 8 | `node e2e/jury-scenario.mjs http://localhost:3000` | 24/24 étapes |
+| Captures FR / EN / AR (bureau et mobile, 5 pages publiques) | Playwright | Aucune erreur JavaScript, aucun débordement horizontal ; mise en page RTL vérifiée |
 | Captures avant/après du frontend | Playwright, 37 pages, 10 profils, bureau et mobile | Aucune erreur JavaScript ; design d’origine conservé |
 
 ## Corrections issues des vérifications
@@ -48,5 +50,5 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 ## Points ouverts
 
 - Le cahier des charges officiel (PDF) n’a pas encore été transmis : à relire dès réception pour confirmer la conformité.
-- Phase 8 : traduction anglaise des pages au-delà de la page publique des manifestations internationales ; arabe RTL en bonus.
+- Les espaces connectés (`/espace`), la connexion et le compte restent en français, comme le contenu saisi par les organisateurs (titre anglais affiché quand il existe).
 - Les e-mails envoyés après la confirmation d’une inscription sans compte renvoient vers la page d’inscription sans jeton ; ils fonctionnent depuis le navigateur utilisé pour l’inscription, ou via le lien du premier e-mail.

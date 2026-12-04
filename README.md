@@ -108,7 +108,8 @@ Le scénario officiel est automatisé deux fois :
 | Module | Contenu |
 |---|---|
 | M1 Manifestations et validation | Dossier en 4 étapes, pièces justificatives, circuit N2 → N3 avec historique horodaté, demandes de corrections, refus motivé, avis consultatifs N1/N4, budget alloué et code budgétaire |
-| M2 Pages publiques | Accueil (chiffres réels), agenda, page de chaque manifestation (version anglaise pour les manifestations internationales), métadonnées SEO |
+| M2 Pages publiques | Accueil (chiffres réels), agenda, page de chaque manifestation, inscription et vérification, métadonnées SEO |
+| Langues | Site public en français, anglais et arabe (droite à gauche) : sélecteur dans l’en-tête, choix mémorisé dans le cookie `r6-lang`, `?lang=en` accepté sur la fiche. Les espaces connectés restent en français ; le contenu des manifestations est affiché dans sa langue de saisie (titre anglais quand il existe) |
 | M3 Appel à communications et évaluation | Comité (membres internes/externes, invitations), critères pondérés, soumission PDF anonymisée (métadonnées supprimées), affectation automatique avec conflits d’intérêts, double aveugle, décisions, versions révisées, rapport anonymisé |
 | M4 Inscriptions et paiement | 4 catégories tarifaires, inscription avec ou sans compte, passerelle CIB/Edahabia simulée avec clé d’idempotence, historique des tentatives, reçu PDF |
 | M5 Badges, présences, attestations | Badge PDF avec QR, scan caméra (BarcodeDetector ou jsQR) ou saisie, anti-doublon, attestations PDF avec QR, vérification publique, export CSV, rapport final |

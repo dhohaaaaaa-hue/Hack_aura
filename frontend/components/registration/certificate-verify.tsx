@@ -7,13 +7,16 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { apiFetch, errorMessage } from '@/lib/api'
-import { formatDate, formatDateRange } from '@/lib/labels'
+import { useLocale } from '@/components/i18n/locale-provider'
+import { messages } from '@/lib/i18n'
+import type { ParticipantCategory } from '@/lib/types'
 
 interface Verification {
   valid: boolean
   code: string
   message?: string
   revoked?: boolean
+  kind?: string
   kindLabel?: string
   holder?: string
   category?: string
@@ -27,7 +30,14 @@ interface Verification {
   issuer?: string
 }
 
+/** L'API renvoie la qualité en français : on la retraduit si possible. */
+function categoryKey(label?: string) {
+  return (Object.entries(messages.fr.categories) as [ParticipantCategory, [string, string]][]).find(([, v]) => v[0] === label)?.[0]
+}
+
 export function CertificateVerify() {
+  const { t, locale, date, range } = useLocale()
+  const v = t.verify
   const params = useSearchParams()
   const initial = params.get('code') ?? ''
   const [code, setCode] = useState(initial)
@@ -67,15 +77,15 @@ export function CertificateVerify() {
   return (
     <div className="flex flex-col gap-6">
       <form onSubmit={verify} className="flex flex-col gap-3 rounded-xl border bg-card p-5 shadow-xs md:p-6">
-        <Label htmlFor="cert-code">Code de vérification</Label>
+        <Label htmlFor="cert-code">{v.code}</Label>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Input id="cert-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ATT-2026-XXXXXXXX" className="h-11 font-mono uppercase" />
+          <Input id="cert-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ATT-2026-XXXXXXXX" dir="ltr" className="h-11 font-mono uppercase" />
           <Button type="submit" className="h-11 px-5" disabled={state === 'loading'}>
             {state === 'loading' ? <Loader2 className="animate-spin" aria-hidden /> : <SearchCheck aria-hidden />}
-            Vérifier
+            {v.submit}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Le code figure en bas de l’attestation, sous le QR code. Exemple : ATT-2026-DEMO2026. Les reçus et badges sont également vérifiables.</p>
+        <p className="text-xs text-muted-foreground">{v.hint}</p>
       </form>
 
       <div aria-live="polite">
@@ -84,29 +94,29 @@ export function CertificateVerify() {
             <div className="flex items-center gap-3">
               <BadgeCheck className="size-8 text-primary" aria-hidden />
               <div>
-                <p className="font-heading text-lg font-bold text-primary">{found.kindLabel ?? 'Document'} authentique</p>
-                <p className="text-xs text-muted-foreground">Délivré(e) par {found.issuer ?? 'l’Université Badji Mokhtar – Annaba'}{found.issuedAt ? ` le ${formatDate(found.issuedAt.slice(0, 10))}` : ''}</p>
+                <p className="font-heading text-lg font-bold text-primary">{v.authentic((found.kind && v.kinds[found.kind]) || (locale === 'fr' ? found.kindLabel : undefined) || v.document)}</p>
+                <p className="text-xs text-muted-foreground">{v.issuedBy(locale === 'fr' && found.issuer ? found.issuer : t.common.university, found.issuedAt ? date(found.issuedAt.slice(0, 10)) : undefined)}</p>
               </div>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              {found.holder && <div><dt className="text-xs text-muted-foreground">Titulaire</dt><dd className="font-semibold">{found.holder}</dd></div>}
-              {found.category && <div><dt className="text-xs text-muted-foreground">Qualité</dt><dd className="font-semibold">{found.category}</dd></div>}
-              {found.submission && <div><dt className="text-xs text-muted-foreground">Communication</dt><dd className="font-semibold">{found.submission}</dd></div>}
-              <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Manifestation</dt><dd className="font-semibold">{found.event}</dd></div>
-              {found.eventDates && <div><dt className="text-xs text-muted-foreground">Dates</dt><dd className="font-semibold">{formatDateRange(found.eventDates.start, found.eventDates.end)}</dd></div>}
-              {found.attendanceDays != null && <div><dt className="text-xs text-muted-foreground">Présence enregistrée</dt><dd className="font-semibold">{found.attendanceDays} jour(s)</dd></div>}
-              <div><dt className="text-xs text-muted-foreground">Code</dt><dd className="font-mono font-semibold">{found.code}</dd></div>
+              {found.holder && <div><dt className="text-xs text-muted-foreground">{v.holder}</dt><dd className="font-semibold">{found.holder}</dd></div>}
+              {found.category && <div><dt className="text-xs text-muted-foreground">{v.quality}</dt><dd className="font-semibold">{(categoryKey(found.category) && t.categories[categoryKey(found.category)!][0]) || found.category}</dd></div>}
+              {found.submission && <div><dt className="text-xs text-muted-foreground">{v.submission}</dt><dd lang="fr" className="font-semibold">{found.submission}</dd></div>}
+              <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">{v.event}</dt><dd lang="fr" className="font-semibold">{found.event}</dd></div>
+              {found.eventDates && <div><dt className="text-xs text-muted-foreground">{v.dates}</dt><dd className="font-semibold">{range(found.eventDates.start, found.eventDates.end)}</dd></div>}
+              {found.attendanceDays != null && <div><dt className="text-xs text-muted-foreground">{v.attendance}</dt><dd className="font-semibold">{v.days(found.attendanceDays)}</dd></div>}
+              <div><dt className="text-xs text-muted-foreground">{v.code}</dt><dd dir="ltr" className="text-start font-mono font-semibold">{found.code}</dd></div>
             </dl>
-            <p className="text-xs text-muted-foreground">Par confidentialité, seul l’initiale du nom de famille est affichée.</p>
+            <p className="text-xs text-muted-foreground">{v.privacy}</p>
           </div>
         )}
         {state === 'missing' && (
           <div className="flex items-start gap-3 rounded-xl border-2 border-brand-red/40 bg-brand-red/5 p-6">
             <ShieldAlert className="size-7 shrink-0 text-brand-red" aria-hidden />
             <div>
-              <p className="font-heading font-bold text-brand-red">{found?.revoked ? 'Document révoqué' : 'Aucun document ne correspond à ce code'}</p>
-              {message && !found?.revoked && message !== 'Aucun document ne correspond à ce code.' && <p className="text-sm text-muted-foreground">{message}</p>}
-              <p className="text-sm leading-relaxed text-muted-foreground">Vérifiez la saisie ou contactez le service des activités scientifiques.</p>
+              <p className="font-heading font-bold text-brand-red">{found?.revoked ? v.revoked : v.notFound}</p>
+              {locale === 'fr' && message && !found?.revoked && message !== 'Aucun document ne correspond à ce code.' && <p className="text-sm text-muted-foreground">{message}</p>}
+              <p className="text-sm leading-relaxed text-muted-foreground">{v.checkInput}</p>
             </div>
           </div>
         )}

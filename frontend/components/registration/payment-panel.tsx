@@ -2,34 +2,25 @@
 
 import { useRef, useState } from 'react'
 import { AlertTriangle, CreditCard, Loader2, Lock, RotateCcw, ShieldCheck, Wallet } from 'lucide-react'
+import { useLocale } from '@/components/i18n/locale-provider'
 import { DemoNotice } from '@/components/shared/page-blocks'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { errorMessage } from '@/lib/api'
-import { categoryLabels, formatDZD } from '@/lib/labels'
 import { useApp, type PaymentInput } from '@/lib/store'
 import type { PaymentTransaction, Registration, ScientificEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const methods = [
-  { id: 'CIB', label: 'Carte CIB', hint: 'Paiement en ligne via la passerelle SATIM (simulée)', icon: CreditCard },
-  { id: 'EDAHABIA', label: 'Carte Edahabia', hint: 'Algérie Poste (simulée)', icon: Wallet },
-] as const
+const TEST_CARDS = ['4242 4242 4242 4242', '4000 0000 0000 0002', '4000 0000 0000 0119']
 
-const TEST_CARDS = [
-  { number: '4242 4242 4242 4242', outcome: 'Paiement accepté' },
-  { number: '4000 0000 0000 0002', outcome: 'Refus (fonds insuffisants)' },
-  { number: '4000 0000 0000 0119', outcome: 'Délai dépassé (en attente puis échec)' },
-]
-
-const txStatus: Record<PaymentTransaction['status'], { label: string; className: string }> = {
-  pending: { label: 'En cours', className: 'text-amber-700' },
-  succeeded: { label: 'Réussi', className: 'text-primary' },
-  failed: { label: 'Refusé', className: 'text-brand-red' },
-  timeout: { label: 'Sans réponse', className: 'text-amber-700' },
-  expired: { label: 'Expiré', className: 'text-muted-foreground' },
-  cancelled: { label: 'Annulé', className: 'text-muted-foreground' },
+const txClass: Record<PaymentTransaction['status'], string> = {
+  pending: 'text-amber-700',
+  succeeded: 'text-primary',
+  failed: 'text-brand-red',
+  timeout: 'text-amber-700',
+  expired: 'text-muted-foreground',
+  cancelled: 'text-muted-foreground',
 }
 
 function newKey() {
@@ -63,6 +54,12 @@ export function PaymentPanel({
   onUpdate?: (registration: Registration) => void
 }) {
   const { pay } = useApp()
+  const { t: all, locale, money } = useLocale()
+  const t = all.payment
+  const methods = [
+    { id: 'CIB', label: t.cib[0], hint: t.cib[1], icon: CreditCard },
+    { id: 'EDAHABIA', label: t.edahabia[0], hint: t.edahabia[1], icon: Wallet },
+  ] as const
   const [method, setMethod] = useState<PaymentInput['provider']>('CIB')
   const [card, setCard] = useState('')
   const [holder, setHolder] = useState(registration.participantName)
@@ -74,7 +71,7 @@ export function PaymentPanel({
   async function submit() {
     setError(null)
     if (card.replace(/\D/g, '').length < 12) {
-      setError('Saisissez le numéro de carte (utilisez une carte de test ci-dessous).')
+      setError(t.errCard)
       return
     }
     // Même clé tant que la tentative n'a pas reçu de réponse (protection double clic / réseau).
@@ -91,7 +88,7 @@ export function PaymentPanel({
       if (res.transaction.status === 'succeeded') {
         onPaid(res.registration)
       } else {
-        setError(res.transaction.failureReason ?? 'Le paiement n’a pas abouti. Aucun montant n’a été débité.')
+        setError(locale === 'fr' && res.transaction.failureReason ? res.transaction.failureReason : res.transaction.failureReason && /insuffisant/i.test(res.transaction.failureReason) ? t.testCards[1] : t.errGeneric)
       }
     } catch (err) {
       const status = (err as { status?: number }).status
@@ -106,17 +103,17 @@ export function PaymentPanel({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 rounded-xl bg-surface p-4">
-        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Manifestation</span><span className="max-w-60 truncate text-right font-medium">{event.title}</span></div>
-        <div className="flex justify-between text-sm"><span className="text-muted-foreground">Catégorie</span><span className="font-medium">{categoryLabels[registration.category]}</span></div>
-        <div className="flex justify-between text-sm"><span className="text-muted-foreground">N° d’inscription</span><span className="font-mono text-xs font-medium">{registration.reference ?? registration.id}</span></div>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">{t.event}</span><span lang="fr" className="max-w-60 truncate text-end font-medium">{locale === 'en' && event.titleEn ? event.titleEn : event.title}</span></div>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">{t.category}</span><span className="font-medium">{all.categories[registration.category][0]}</span></div>
+        <div className="flex justify-between text-sm"><span className="text-muted-foreground">{t.reference}</span><span dir="ltr" className="font-mono text-xs font-medium">{registration.reference ?? registration.id}</span></div>
         <div className="flex items-end justify-between border-t pt-3">
-          <span className="text-sm font-semibold">Montant à régler</span>
-          <span className="font-heading text-2xl font-bold text-primary tabular-nums">{formatDZD(registration.amount)}</span>
+          <span className="text-sm font-semibold">{t.toPay}</span>
+          <span className="font-heading text-2xl font-bold text-primary tabular-nums">{money(registration.amount)}</span>
         </div>
       </div>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm font-semibold">Mode de paiement</legend>
+        <legend className="mb-2 text-sm font-semibold">{t.method}</legend>
         {methods.map((m) => (
           <label key={m.id} className={cn('flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors', method === m.id ? 'border-primary bg-primary/5' : 'hover:bg-muted')}>
             <input type="radio" name="method" value={m.id} checked={method === m.id} onChange={() => setMethod(m.id)} className="size-4 accent-primary" />
@@ -131,10 +128,11 @@ export function PaymentPanel({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor="card">Numéro de carte</Label>
+          <Label htmlFor="card">{t.cardNumber}</Label>
           <Input
             id="card"
             inputMode="numeric"
+            dir="ltr"
             autoComplete="off"
             value={card}
             onChange={(e) => setCard(formatCard(e.target.value))}
@@ -143,17 +141,17 @@ export function PaymentPanel({
           />
         </div>
         <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor="holder">Titulaire</Label>
+          <Label htmlFor="holder">{t.holder}</Label>
           <Input id="holder" autoComplete="off" value={holder} onChange={(e) => setHolder(e.target.value)} className="h-10" />
         </div>
       </div>
 
-      <DemoNotice>
-        Passerelle simulée : utilisez une carte de test. Aucune donnée bancaire n’est conservée.
+      <DemoNotice label={t.demoLabel}>
+        {t.demo}
         <span className="mt-1 flex flex-col gap-0.5">
-          {TEST_CARDS.map((c) => (
-            <button key={c.number} type="button" onClick={() => setCard(c.number)} className="w-fit text-left hover:underline">
-              <span className="font-mono">{c.number}</span> — {c.outcome}
+          {TEST_CARDS.map((number, i) => (
+            <button key={number} type="button" onClick={() => setCard(number)} className="w-fit text-start hover:underline">
+              <span dir="ltr" className="font-mono">{number}</span> — {t.testCards[i]}
             </button>
           ))}
         </span>
@@ -164,29 +162,29 @@ export function PaymentPanel({
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-brand-red" aria-hidden />
           <span>
             {error}
-            <span className="block text-xs text-muted-foreground">Votre inscription est conservée : vous pouvez réessayer.</span>
+            <span className="block text-xs text-muted-foreground">{t.kept}</span>
           </span>
         </p>
       )}
 
       <Button onClick={submit} disabled={phase === 'processing'} className="h-11">
         {phase === 'processing' ? <Loader2 className="animate-spin" aria-hidden /> : error ? <RotateCcw aria-hidden /> : <Lock aria-hidden />}
-        {phase === 'processing' ? 'Traitement sécurisé en cours…' : `${error ? 'Réessayer' : 'Payer'} ${formatDZD(registration.amount)}`}
+        {phase === 'processing' ? t.processing : `${error ? t.retry : t.pay} ${money(registration.amount)}`}
       </Button>
       <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
         <ShieldCheck className="size-3.5 text-primary" aria-hidden />
-        Transaction protégée contre les doubles débits – environnement de démonstration
+        {t.protected}
       </p>
 
       {history.length > 0 && (
         <div className="flex flex-col gap-2 border-t pt-4">
-          <p className="text-sm font-semibold">Historique des tentatives</p>
+          <p className="text-sm font-semibold">{t.history}</p>
           <ul className="flex flex-col divide-y rounded-lg border text-xs">
-            {history.map((t) => (
-              <li key={t.reference} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <span className="font-mono">{t.reference}</span>
-                <span className="text-muted-foreground">{new Date(t.createdAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>
-                <span className={cn('font-semibold', txStatus[t.status]?.className)}>{txStatus[t.status]?.label ?? t.status}</span>
+            {history.map((tx) => (
+              <li key={tx.reference} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <span dir="ltr" className="font-mono">{tx.reference}</span>
+                <span className="text-muted-foreground">{new Date(tx.createdAt).toLocaleString(locale === 'ar' ? 'ar-DZ' : locale === 'en' ? 'en-GB' : 'fr-FR', { dateStyle: 'short', timeStyle: 'short', numberingSystem: 'latn' })}</span>
+                <span className={cn('font-semibold', txClass[tx.status])}>{t.status[tx.status] ?? tx.status}</span>
               </li>
             ))}
           </ul>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { CalendarX2, Search } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
+import { useLocale } from '@/components/i18n/locale-provider'
 import { EmptyState } from '@/components/shared/page-blocks'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ const types: (EventType | 'Tous')[] = ['Tous', 'Conférence internationale', 'Co
 
 export function PublicEventsList() {
   const { events } = useApp()
+  const { t } = useLocale()
   const [query, setQuery] = useState('')
   const [type, setType] = useState<(typeof types)[number]>('Tous')
 
@@ -30,34 +32,34 @@ export function PublicEventsList() {
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs md:flex-row md:items-center">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Rechercher par titre, laboratoire ou thématique…"
-            className="h-10 pl-9"
-            aria-label="Rechercher une manifestation"
+            placeholder={t.events.searchPlaceholder}
+            className="h-10 ps-9"
+            aria-label={t.events.searchAria}
           />
         </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrer par type">
-          {types.map((t) => (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t.events.filterAria}>
+          {types.map((ty) => (
             <button
-              key={t}
+              key={ty}
               type="button"
-              onClick={() => setType(t)}
-              aria-pressed={type === t}
+              onClick={() => setType(ty)}
+              aria-pressed={type === ty}
               className={cn(
                 'h-8 rounded-full border px-3 text-xs font-medium transition-colors',
-                type === t ? 'border-primary bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted',
+                type === ty ? 'border-primary bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted',
               )}
             >
-              {t}
+              {ty === 'Tous' ? t.events.all : t.eventTypes[ty]}
             </button>
           ))}
         </div>
       </div>
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {results.length} manifestation{results.length > 1 ? 's' : ''} trouvée{results.length > 1 ? 's' : ''}
+        {t.events.found(results.length)}
       </p>
       {results.length ? (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -68,11 +70,11 @@ export function PublicEventsList() {
       ) : (
         <EmptyState
           icon={CalendarX2}
-          title="Aucune manifestation trouvée"
-          description="Modifiez vos critères de recherche ou consultez l’ensemble de l’agenda."
+          title={t.events.emptyTitle}
+          description={t.events.emptyText}
           action={
             <Button variant="outline" onClick={() => { setQuery(''); setType('Tous') }}>
-              Réinitialiser les filtres
+              {t.events.reset}
             </Button>
           }
         />

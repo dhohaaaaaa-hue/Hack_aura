@@ -2,42 +2,33 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
+import { useEffect, useRef } from 'react'
 import { CalendarDays, CalendarX2, FileUp, FlaskConical, Languages, Mail, MapPin, Mic, Ticket, Users } from 'lucide-react'
+import { useLocale } from '@/components/i18n/locale-provider'
 import { EmptyState } from '@/components/shared/page-blocks'
 import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { categoryLabels, formatDate, formatDateRange, formatDZD } from '@/lib/labels'
+import { isLocale } from '@/lib/i18n'
 import type { ParticipantCategory, ScientificEvent } from '@/lib/types'
 import { useApi } from '@/lib/use-api'
 import { cn } from '@/lib/utils'
 
-/** Libellés de la page publique ; la version anglaise est proposée pour les manifestations internationales. */
-const copy = {
-  fr: {
-    home: 'Accueil', events: 'Manifestations', register: 'S’inscrire à la manifestation', submit: 'Soumettre une communication',
-    tabs: ['Présentation', 'Programme', 'Comités', 'Frais d’inscription'], about: 'À propos', objectives: 'Objectifs scientifiques', topics: 'Thématiques',
-    speakers: 'Conférenciers invités', noProgram: 'Le programme détaillé sera publié prochainement.', sci: 'Comité scientifique', org: 'Comité d’organisation',
-    pending: 'Composition en cours de publication.', fees: 'Frais d’inscription par catégorie', category: 'Catégorie', amount: 'Frais', dates: 'Dates importantes',
-    contact: 'Contact', responsible: 'Responsable', deadline: 'Date limite de soumission', notification: 'Notification aux auteurs',
-    closing: 'Clôture des inscriptions', opening: 'Ouverture de la manifestation', cfpClosed: 'Appel à communications clos', ended: 'Manifestation terminée', switch: 'English',
-  },
-  en: {
-    home: 'Home', events: 'Events', register: 'Register for the event', ended: 'This event has ended', submit: 'Submit a paper',
-    tabs: ['Overview', 'Programme', 'Committees', 'Registration fees'], about: 'About', objectives: 'Scientific objectives', topics: 'Topics',
-    speakers: 'Keynote speakers', noProgram: 'The detailed programme will be published soon.', sci: 'Scientific committee', org: 'Organising committee',
-    pending: 'Composition to be announced.', fees: 'Registration fees by category', category: 'Category', amount: 'Fee', dates: 'Important dates',
-    contact: 'Contact', responsible: 'Chair', deadline: 'Paper submission deadline', notification: 'Notification of acceptance',
-    closing: 'Registration closes', opening: 'Conference opens', cfpClosed: 'Call for papers closed', switch: 'Français',
-  },
-}
-const categoryEn: Record<ParticipantCategory, string> = { communicant: 'Presenter', auditeur: 'Attendee', etudiant: 'Student', personnel: 'University staff' }
 
 export function PublicEventDetail({ id }: { id: string }) {
   const params = useSearchParams()
-  const router = useRouter()
+  const { t: all, locale, setLocale, date, range, money } = useLocale()
+  const t = all.detail
   const { data: event, loading, error } = useApi<ScientificEvent>(`/public/events/${encodeURIComponent(id)}`)
+  // Lien direct vers une version linguistique (?lang=en, alternate hreflang) : on adopte cette langue.
+  const requested = params.get('lang')
+  const applied = useRef(false)
+  useEffect(() => {
+    if (applied.current) return
+    applied.current = true
+    if (isLocale(requested) && requested !== locale) setLocale(requested)
+  }, [requested, locale, setLocale])
 
   if (loading && !event)
     return (
@@ -49,19 +40,19 @@ export function PublicEventDetail({ id }: { id: string }) {
   if (!event)
     return (
       <div className="mx-auto max-w-3xl px-4 py-16">
-        <EmptyState icon={CalendarX2} title="Manifestation introuvable" description={error ?? 'Cette manifestation n’existe pas ou n’est pas encore publiée.'} />
+        <EmptyState icon={CalendarX2} title={t.notFoundTitle} description={locale === 'fr' && error ? error : t.notFoundText} />
       </div>
     )
 
   const hasEn = !!event.titleEn
-  const lang = hasEn && params.get('lang') === 'en' ? 'en' : 'fr'
-  const t = copy[lang]
-  const en = lang === 'en'
+  // Contenu saisi par l'organisateur : version anglaise si elle existe, sinon le texte français d'origine.
+  const en = locale === 'en' && hasEn
+  const contentLang = en ? 'en' : 'fr'
   const title = en ? event.titleEn! : event.title
   const description = en && event.descriptionEn ? event.descriptionEn : event.description
   const themes = en && event.themesEn?.length ? event.themesEn : event.themes
-  const fmtDate = (d: string) => (en ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : formatDate(d))
-  const fmtRange = (a: string, b: string) => (en ? `${fmtDate(a)} – ${fmtDate(b)}` : formatDateRange(a, b))
+  const fmtDate = (d: string) => date(d)
+  const fmtRange = (a: string, b: string) => range(a, b)
   const cfpOpen = !!event.cfp?.isOpen
   // Même règle que le serveur : plus d'inscription après le dernier jour.
   const ended = (event.endDate || event.startDate) < new Date().toISOString().slice(0, 10)
@@ -76,35 +67,36 @@ export function PublicEventDetail({ id }: { id: string }) {
   const days = Array.from(new Set(event.program.map((p) => p.day)))
 
   return (
-    <article lang={lang}>
+    <article lang={locale}>
       <header className="relative isolate overflow-hidden bg-navy text-navy-foreground">
         <Image src={event.cover || '/placeholder.svg'} alt="" fill priority sizes="100vw" className="-z-10 object-cover opacity-30" />
         <div className="absolute inset-0 -z-10 bg-navy/60" aria-hidden />
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-16 md:px-6 md:py-24">
-          <nav aria-label="Fil d’Ariane" className="text-sm text-navy-foreground/70">
+          <nav aria-label={t.events} className="text-sm text-navy-foreground/70">
             <Link href="/" className="hover:text-navy-foreground">{t.home}</Link>
             <span className="mx-2">/</span>
             <Link href="/manifestations" className="hover:text-navy-foreground">{t.events}</Link>
           </nav>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="w-fit rounded-md bg-brand-red px-2.5 py-1 text-xs font-semibold text-brand-red-foreground">{event.type}</span>
+            <span className="w-fit rounded-md bg-brand-red px-2.5 py-1 text-xs font-semibold text-brand-red-foreground">{all.eventTypes[event.type] ?? event.type}</span>
             {hasEn && (
               <button
                 type="button"
-                onClick={() => router.replace(`/manifestations/${event.slug}${en ? '' : '?lang=en'}`, { scroll: false })}
+                onClick={() => setLocale(locale === 'en' ? 'fr' : 'en')}
                 className="inline-flex items-center gap-1.5 rounded-md border border-navy-foreground/30 px-2.5 py-1 text-xs font-medium hover:bg-navy-foreground/10"
-                lang={en ? 'fr' : 'en'}
+                lang={locale === 'en' ? 'fr' : 'en'}
               >
                 <Languages className="size-3.5" aria-hidden />
-                {t.switch}
+                {locale === 'en' ? 'Français' : 'English'}
               </button>
             )}
           </div>
-          <h1 className="max-w-4xl text-3xl leading-tight font-extrabold text-balance md:text-5xl">{title}</h1>
+          <h1 lang={contentLang} className="max-w-4xl text-3xl leading-tight font-extrabold text-balance md:text-5xl">{title}</h1>
+          {locale !== contentLang && <p className="text-xs text-navy-foreground/70">{t.contentInFrench}</p>}
           <ul className="flex flex-col gap-3 text-sm text-navy-foreground/85 md:flex-row md:flex-wrap md:gap-8">
             <li className="flex items-center gap-2"><CalendarDays className="size-4" aria-hidden />{fmtRange(event.startDate, event.endDate)}</li>
-            <li className="flex items-center gap-2"><MapPin className="size-4" aria-hidden />{event.location}</li>
-            <li className="flex items-center gap-2"><FlaskConical className="size-4" aria-hidden />{event.laboratory}</li>
+            <li className="flex items-center gap-2"><MapPin className="size-4" aria-hidden /><bdi>{event.location}</bdi></li>
+            <li className="flex items-center gap-2"><FlaskConical className="size-4" aria-hidden /><bdi>{event.laboratory}</bdi></li>
           </ul>
           <div className="flex flex-col gap-3 pt-2 sm:flex-row">
             {ended ? (
@@ -148,11 +140,11 @@ export function PublicEventDetail({ id }: { id: string }) {
           <TabsContent value="presentation" className="flex flex-col gap-10">
             <section className="flex flex-col gap-3">
               <h2 className="text-xl font-bold">{t.about}</h2>
-              <p className="leading-relaxed text-pretty text-muted-foreground">{description}</p>
+              <p lang={contentLang} dir="auto" className="leading-relaxed text-pretty text-muted-foreground">{description}</p>
             </section>
             <section className="flex flex-col gap-3">
               <h2 className="text-xl font-bold">{t.objectives}</h2>
-              <ul className="flex flex-col gap-2">
+              <ul lang="fr" dir="auto" className="flex flex-col gap-2">
                 {event.objectives.map((o) => (
                   <li key={o} className="flex gap-3 leading-relaxed text-muted-foreground">
                     <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
@@ -163,7 +155,7 @@ export function PublicEventDetail({ id }: { id: string }) {
             </section>
             <section className="flex flex-col gap-3">
               <h2 className="text-xl font-bold">{t.topics}</h2>
-              <ul className="flex flex-wrap gap-2">
+              <ul lang={contentLang} className="flex flex-wrap gap-2">
                 {themes.map((th) => (
                   <li key={th} className="rounded-full border bg-surface px-3 py-1.5 text-sm text-foreground">{th}</li>
                 ))}
@@ -228,12 +220,12 @@ export function PublicEventDetail({ id }: { id: string }) {
             <div className="overflow-hidden rounded-xl border">
               <table className="w-full text-sm">
                 <caption className="sr-only">{t.fees}</caption>
-                <thead className="bg-surface text-left">
-                  <tr><th className="p-4 font-semibold">{t.category}</th><th className="p-4 text-right font-semibold">{t.amount}</th></tr>
+                <thead className="bg-surface text-start">
+                  <tr><th className="p-4 text-start font-semibold">{t.category}</th><th className="p-4 text-end font-semibold">{t.amount}</th></tr>
                 </thead>
                 <tbody className="divide-y">
                   {(Object.keys(event.fees) as ParticipantCategory[]).map((c) => (
-                    <tr key={c}><td className="p-4">{en ? categoryEn[c] : categoryLabels[c]}</td><td className="p-4 text-right font-semibold tabular-nums">{formatDZD(event.fees[c])}</td></tr>
+                    <tr key={c}><td className="p-4">{all.categories[c][0]}</td><td className="p-4 text-end font-semibold tabular-nums">{money(event.fees[c])}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -244,10 +236,10 @@ export function PublicEventDetail({ id }: { id: string }) {
         <aside className="flex flex-col gap-6 lg:sticky lg:top-28 lg:self-start">
           <section className="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs">
             <h2 className="font-semibold">{t.dates}</h2>
-            <ol className="relative flex flex-col gap-5 border-l-2 border-border pl-5">
+            <ol className="relative flex flex-col gap-5 border-s-2 border-border ps-5">
               {deadlines.map((d, i) => (
                 <li key={d.label} className="relative">
-                  <span className={cn('absolute top-1 -left-[1.6rem] size-3 rounded-full border-2 border-background', i === 0 ? 'bg-brand-red' : 'bg-primary')} aria-hidden />
+                  <span className={cn('absolute -start-[1.6rem] top-1 size-3 rounded-full border-2 border-background', i === 0 ? 'bg-brand-red' : 'bg-primary')} aria-hidden />
                   <p className="text-xs text-muted-foreground">{d.label}</p>
                   <p className={cn('text-sm font-semibold', i === 0 && 'text-brand-red')}>{fmtDate(d.date)}</p>
                 </li>
@@ -256,9 +248,9 @@ export function PublicEventDetail({ id }: { id: string }) {
           </section>
           <section className="flex flex-col gap-3 rounded-xl border bg-card p-5 shadow-xs">
             <h2 className="font-semibold">{t.contact}</h2>
-            <p className="text-sm text-muted-foreground">{t.responsible} : <span className="font-medium text-foreground">{event.responsible}</span></p>
+            <p className="text-sm text-muted-foreground">{t.responsible}{locale === 'fr' ? ' : ' : ': '}<span className="font-medium text-foreground">{event.responsible}</span></p>
             <a href={`mailto:${event.contactEmail}`} className="flex items-center gap-2 text-sm font-medium text-primary hover:underline">
-              <Mail className="size-4" aria-hidden />{event.contactEmail}
+              <Mail className="size-4" aria-hidden /><span dir="ltr">{event.contactEmail}</span>
             </a>
           </section>
         </aside>

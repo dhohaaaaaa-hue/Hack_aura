@@ -1,6 +1,9 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Inter, Plus_Jakarta_Sans } from 'next/font/google'
+import { Inter, Noto_Sans_Arabic, Plus_Jakarta_Sans } from 'next/font/google'
+import { LocaleProvider } from '@/components/i18n/locale-provider'
+import { getDirection } from '@/lib/i18n'
+import { getLocale, getPreferredLocale } from '@/lib/i18n-server'
 import { AppProvider } from '@/lib/store'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -8,6 +11,7 @@ import './globals.css'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta' })
+const arabic = Noto_Sans_Arabic({ subsets: ['arabic'], variable: '--font-arabic', weight: ['400', '500', '600', '700', '800'] })
 
 export const metadata: Metadata = {
   title: {
@@ -25,14 +29,18 @@ export const viewport: Viewport = {
   colorScheme: 'light',
 }
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const [locale, preferred] = await Promise.all([getLocale(), getPreferredLocale()])
+  const dir = getDirection(locale)
   return (
-    <html lang="fr" dir="ltr" className={`${inter.variable} ${jakarta.variable} bg-background`}>
+    <html lang={locale} dir={dir} className={`${inter.variable} ${jakarta.variable} ${arabic.variable} bg-background`}>
       <body className="antialiased">
-        <AppProvider>
-          <TooltipProvider>{children}</TooltipProvider>
-          <Toaster richColors position="top-right" />
-        </AppProvider>
+        <LocaleProvider preferred={preferred}>
+          <AppProvider>
+            <TooltipProvider>{children}</TooltipProvider>
+            <Toaster richColors position={dir === 'rtl' ? 'top-left' : 'top-right'} dir={dir} />
+          </AppProvider>
+        </LocaleProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

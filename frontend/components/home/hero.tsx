@@ -2,15 +2,15 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, Check, Clock } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
+import { getMessages } from '@/lib/i18n-server'
 import { cn } from '@/lib/utils'
 
-const pipeline = [
-  { label: 'Organisateur', state: 'done' },
-  { label: 'Doyen – N2', state: 'done' },
-  { label: 'Rectorat – N3', state: 'current' },
-] as const
+const states = ['done', 'done', 'current'] as const
 
-export function Hero() {
+export async function Hero() {
+  const { t } = await getMessages()
+  const h = t.hero
+  const pipeline = h.pipeline.map((label, i) => ({ label, state: states[i] }))
   return (
     <section className="relative overflow-hidden border-b">
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-14 md:px-6 md:py-20 lg:grid-cols-[1.05fr_1fr] lg:py-24">
@@ -20,26 +20,24 @@ export function Hero() {
               <span className="w-1/2 bg-primary" />
               <span className="w-1/2 bg-brand-red" />
             </span>
-            <p className="text-sm font-semibold text-primary">Université Badji Mokhtar – Annaba</p>
+            <p className="text-sm font-semibold text-primary">{t.common.university}</p>
           </div>
           <h1 className="text-4xl leading-[1.08] font-extrabold text-balance text-foreground md:text-5xl lg:text-6xl">
-            La recherche annabie, organisée et partagée avec le monde.
+            {h.title}
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-pretty text-muted-foreground">
-            La Plateforme de Gestion des Manifestations Scientifiques centralise la proposition, la validation,
-            l’évaluation des communications et l’accueil des participants des conférences, séminaires, workshops et
-            journées d’étude de l’université.
+            {h.lead}
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Link href="/manifestations" className={cn(buttonVariants(), 'h-11 px-5 text-sm')}>
-              Découvrir les manifestations
-              <ArrowRight aria-hidden />
+              {h.discover}
+              <ArrowRight className="rtl:rotate-180" aria-hidden />
             </Link>
             <Link href="/espace/manifestations/nouvelle" className={cn(buttonVariants({ variant: 'outline' }), 'h-11 px-5 text-sm')}>
-              Soumettre une proposition
+              {h.propose}
             </Link>
             <Link href="/connexion" className={cn(buttonVariants({ variant: 'ghost' }), 'h-11 px-5 text-sm text-primary')}>
-              Se connecter
+              {t.common.signIn}
             </Link>
           </div>
         </div>
@@ -48,16 +46,16 @@ export function Hero() {
           <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border bg-muted shadow-lg">
             <Image
               src="/images/hero-conference.jpg"
-              alt="Conférence scientifique dans un auditorium de l’université"
+              alt={h.imageAlt}
               fill
               priority
               sizes="(min-width: 1024px) 50vw, 100vw"
               className="object-cover"
             />
           </div>
-          <div className="absolute -bottom-6 left-4 w-[min(20rem,calc(100%-2rem))] rounded-xl border bg-card p-4 shadow-lg md:-left-8">
-            <p className="text-xs font-medium text-muted-foreground">Circuit de validation</p>
-            <p className="mt-0.5 line-clamp-1 text-sm font-semibold text-foreground">Séminaire national – Énergies renouvelables</p>
+          <div className="absolute -bottom-6 start-4 w-[min(20rem,calc(100%-2rem))] rounded-xl border bg-card p-4 shadow-lg md:-start-8">
+            <p className="text-xs font-medium text-muted-foreground">{h.pipelineTitle}</p>
+            <p className="mt-0.5 line-clamp-1 text-sm font-semibold text-foreground">{h.pipelineEvent}</p>
             <ol className="mt-3 flex flex-col gap-2">
               {pipeline.map((s) => (
                 <li key={s.label} className="flex items-center gap-2 text-sm">
@@ -71,7 +69,7 @@ export function Hero() {
                     </span>
                   )}
                   <span className={s.state === 'done' ? 'text-foreground' : 'font-semibold text-brand-red'}>{s.label}</span>
-                  <span className="ml-auto text-xs text-muted-foreground">{s.state === 'done' ? 'Validé' : 'En cours'}</span>
+                  <span className="ms-auto text-xs text-muted-foreground">{s.state === 'done' ? h.done : h.current}</span>
                 </li>
               ))}
             </ol>
