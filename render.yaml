@@ -20,6 +20,9 @@ services:
         value: "true"
       - key: SEED_DEMO_DATA
         value: "true"
+      # Mot de passe des comptes du jeu de démonstration (premier démarrage) : demandé par Render à la création, jamais dans le dépôt
+      - key: SEED_PASSWORD
+        sync: false
       - key: AUTH_FAILURE_LIMIT
         value: "10"
 

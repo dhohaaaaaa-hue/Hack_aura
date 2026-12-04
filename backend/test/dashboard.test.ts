@@ -16,7 +16,7 @@ describe('Tableau de bord — accès', () => {
     expect((await anon().get('/api/dashboard/overview')).status).toBe(401)
   })
 
-  it('réservé à N1, N2, N3 : refuse étudiants, auteurs, évaluateurs, organisateurs, N4, président et ATS', async () => {
+  it('réservé au chef de département, au doyen et au Rectorat : refuse étudiants, auteurs, évaluateurs, organisateurs, directeurs de laboratoire, président et ATS', async () => {
     for (const id of [ACCOUNTS.participant, ACCOUNTS.author, ACCOUNTS.laurent, ACCOUNTS.evaluator, ACCOUNTS.organizer, ACCOUNTS.labDirector, ACCOUNTS.president, ACCOUNTS.ats]) {
       const res = await overview(id)
       expect(res.status, id).toBe(403)
@@ -53,7 +53,7 @@ describe('Tableau de bord — accès', () => {
     expect(widened.body.events).toHaveLength(0)
   })
 
-  it('Chef de département (N1, ◎) : son département, en lecture seule, sans gestion', async () => {
+  it('Chef de département (◎) : son département, en lecture seule, sans gestion', async () => {
     const res = await overview(ACCOUNTS.deptHead)
     expect(res.status).toBe(200)
     expect(res.body.scope).toMatchObject({ level: 'department', financial: true, canManage: false })
@@ -92,7 +92,7 @@ describe('Tableau de bord — gestion des objectifs', () => {
     expect(noCsrf.status).toBe(403)
   })
 
-  it('le département (N1) consulte les objectifs sans pouvoir les gérer', async () => {
+  it('le chef de département consulte les objectifs sans pouvoir les gérer', async () => {
     const d = await login(ACCOUNTS.deptHead)
     const t = await d.get('/api/dashboard/targets/2031')
     expect(t.status).toBe(200)
@@ -170,7 +170,7 @@ describe('Rapport final (PO-04)', () => {
   })
 })
 
-describe('Détail N1 / N2 / N3 : inscriptions, négociations, enseignants, historique', () => {
+describe('Détail chef de département / doyen / Rectorat : inscriptions, négociations, enseignants, historique', () => {
   it('le doyen voit chaque inscription de sa faculté, étudiants et tarifs négociés compris', async () => {
     const d = await login(ACCOUNTS.dean)
     const res = await d.get('/api/dashboard/registrations')

@@ -14,6 +14,7 @@ import { notificationsRouter } from './modules/notifications.js'
 import { referentialRouter } from './modules/referential.js'
 import { registrationsRouter } from './modules/registrations.js'
 import { submissionsRouter } from './modules/submissions.js'
+import { filesRouter } from './modules/files.js'
 import { bonusRouter } from './modules/bonus.js'
 import { dashboardRouter } from './modules/dashboard.js'
 import { openApiDocument } from './openapi.js'
@@ -49,7 +50,7 @@ export function createApp() {
 
   const api = express.Router()
   api.use(authenticate, csrfGuard)
-  for (const r of [authRouter, referentialRouter, eventsRouter, committeesRouter, submissionsRouter, registrationsRouter, attendanceRouter, notificationsRouter, bonusRouter, dashboardRouter]) {
+  for (const r of [authRouter, referentialRouter, eventsRouter, committeesRouter, submissionsRouter, registrationsRouter, attendanceRouter, notificationsRouter, bonusRouter, dashboardRouter, filesRouter]) {
     api.use(r)
   }
   api.use((_req, _res, next) => next(notFound('Route API inconnue.')))

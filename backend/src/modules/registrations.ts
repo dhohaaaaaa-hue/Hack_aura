@@ -8,9 +8,9 @@ import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } f
 import { paginate, paged, paginationQuery, route } from '../common/http.js'
 import { notify } from '../common/notify.js'
 import { badgePdf, certificatePdf, fmtRange, receiptPdf } from '../common/pdf.js'
-import { CERTIFICATE_NOT_YET, eventHasEnded } from '../common/event-time.js'
+import { CERTIFICATE_NOT_YET, eventHasEnded, localToday } from '../common/event-time.js'
 import { priceLine, resolvePrice } from '../common/pricing.js'
-import { canManageAttendance, canManageEvent, loadEventOr404 } from '../common/permissions.js'
+import { canManageAttendance, canManageEvent, isEventsOffice, loadEventOr404 } from '../common/permissions.js'
 import { prisma } from '../common/prisma.js'
 import {
   categoryFromUi,
@@ -434,7 +434,8 @@ function listWhere(eventId: string, q: z.infer<typeof listQuery>): Prisma.Regist
 
 async function assertStaff(auth: AuthContext, eventId: string) {
   const ev = await loadEventOr404(eventId)
-  if (!canManageAttendance(auth, ev) && !hasRole(auth, 'RECTORATE')) throw forbidden()
+  // Consultation : Rectorat et service des manifestations (lecture seule, sans pointage).
+  if (!canManageAttendance(auth, ev) && !hasRole(auth, 'RECTORATE') && !isEventsOffice(auth)) throw forbidden()
   return ev
 }
 
@@ -460,7 +461,7 @@ route(
   { method: 'get', path: '/', tags: ['M5 · Présence'], summary: 'Toutes les inscriptions des manifestations que je gère (organisateur / ATS)', auth: true, query: listQuery.extend({ eventId: z.string().optional() }) },
   async ({ auth, query }) => {
     const events = await prisma.event.findMany({ where: { status: 'APPROVED', ...(query.eventId ? { id: query.eventId } : {}) } })
-    const allowed = events.filter((e) => canManageAttendance(auth, e) || hasRole(auth, 'RECTORATE')).map((e) => e.id)
+    const allowed = events.filter((e) => canManageAttendance(auth, e) || hasRole(auth, 'RECTORATE') || isEventsOffice(auth)).map((e) => e.id)
     const where: Prisma.RegistrationWhereInput = { AND: [{ eventId: { in: allowed } }, { ...listWhere('', query), eventId: undefined }] }
     const [rows, total] = await Promise.all([
       prisma.registration.findMany({ where, include: registrationInclude, orderBy: [{ createdAt: 'desc' }], ...paginate(query.page, query.pageSize) }),
@@ -503,14 +504,53 @@ route(
       const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
       return `"${safe.replace(/"/g, '""')}"`
     }
-    const header = ['Référence', 'Nom', 'Prénom', 'E-mail', 'Établissement', 'Catégorie', 'Montant (DA)', 'Statut', 'Transaction', 'N° badge', 'Présent', 'Première présence']
+    const header = ['Référence', 'Matricule', 'Nom', 'Prénom', 'E-mail', 'Établissement', 'Catégorie', 'Montant (DA)', 'Statut', 'Transaction', 'N° badge', 'Présent', 'Première présence']
     const lines = rows.map((r) => {
       const s = serializeRegistration(r, { includeQr: false })
-      return [r.reference, r.lastName, r.firstName, r.email, r.institution, categoryLabel[r.category], Number(r.amount), s.status, s.payment?.reference ?? '', r.badgeNumber, s.attended ? 'oui' : 'non', s.attendedAt ?? ''].map(esc).join(';')
+      return [r.reference, r.user?.matricule ?? '', r.lastName, r.firstName, r.email, r.institution, categoryLabel[r.category], Number(r.amount), s.status, s.payment?.reference ?? '', r.badgeNumber, s.attended ? 'oui' : 'non', s.attendedAt ?? ''].map(esc).join(';')
     })
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', contentDisposition(`participants-${ev.slug}.csv`))
     res.send('﻿' + [header.map(esc).join(';'), ...lines].join('\r\n'))
+  },
+)
+
+// ─────────── Liste des inscrits : pointage manuel ───────────
+
+route(
+  registrationsRouter,
+  '/events',
+  {
+    method: 'put',
+    path: '/:id/registrations/:regId/attendance',
+    tags: ['M5 · Présence'],
+    summary: 'Marquer (ou retirer) la présence d’un participant depuis la liste des inscrits',
+    auth: true,
+    body: z.object({ present: z.boolean() }),
+  },
+  async ({ auth, params, body }) => {
+    const ev = await loadEventOr404(params.id)
+    if (!canManageAttendance(auth, ev)) throw forbidden()
+    if (ev.status !== 'APPROVED') throw unprocessable('La présence ne se gère que pour une manifestation validée.')
+    const reg = await prisma.registration.findFirst({ where: { id: params.regId, eventId: ev.id }, include: { attendances: true, documents: true } })
+    if (!reg) throw notFound('Inscription introuvable.')
+    if (body.present) {
+      if (reg.status !== 'CONFIRMED') throw unprocessable('Seule une inscription confirmée peut être marquée présente.')
+      if (!reg.attendances.length) {
+        // Jour de pointage : aujourd'hui, ramené dans les dates de la manifestation.
+        const today = new Date(`${localToday(ev.timezone)}T00:00:00Z`)
+        const d = today < ev.startDate ? ev.startDate : today > ev.endDate ? ev.endDate : today
+        await prisma.attendance.create({ data: { registrationId: reg.id, day: d, checkedById: auth.user.id, method: 'MANUAL' } })
+        await audit({ actorId: auth.user.id, action: 'attendance.manual', entity: 'registration', entityId: reg.id, metadata: { present: true } })
+      }
+    } else if (reg.attendances.length) {
+      if (reg.documents.some((d) => d.kind === 'CERTIFICATE' && !d.revokedAt))
+        throw conflict('Une attestation a déjà été délivrée à ce participant : sa présence ne peut plus être retirée.')
+      await prisma.attendance.deleteMany({ where: { registrationId: reg.id } })
+      await audit({ actorId: auth.user.id, action: 'attendance.manual', entity: 'registration', entityId: reg.id, metadata: { present: false } })
+    }
+    const out = await prisma.registration.findUniqueOrThrow({ where: { id: reg.id }, include: registrationInclude })
+    return serializeRegistration(out, { includeQr: false })
   },
 )
 

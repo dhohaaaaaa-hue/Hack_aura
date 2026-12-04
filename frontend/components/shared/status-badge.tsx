@@ -34,7 +34,7 @@ export function ToneBadge({ tone, label, className }: { tone: Tone; label: strin
         className,
       )}
     >
-      <span className={cn('size-1.5 rounded-full', dotClasses[tone])} aria-hidden />
+      <span className={cn('size-1.5 shrink-0 rounded-full', dotClasses[tone])} aria-hidden />
       {label}
     </span>
   )

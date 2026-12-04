@@ -28,7 +28,7 @@ route(
   },
   async ({ auth, query }) => {
     const [rows, unread] = await Promise.all([
-      prisma.notification.findMany({ where: { userId: auth.user.id }, orderBy: { createdAt: 'desc' }, take: query.limit }),
+      prisma.notification.findMany({ where: { userId: auth.user.id }, include: { event: { select: { id: true, title: true, slug: true } } }, orderBy: { createdAt: 'desc' }, take: query.limit }),
       prisma.notification.count({ where: { userId: auth.user.id, readAt: null } }),
     ])
     return {
@@ -43,6 +43,7 @@ route(
         createdAt: n.createdAt.toISOString(),
         read: !!n.readAt,
         emailStatus: n.emailStatus,
+        event: n.event ? { id: n.event.id, title: n.event.title, slug: n.event.slug } : undefined,
       })),
     }
   },

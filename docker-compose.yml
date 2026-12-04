@@ -51,6 +51,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-R6 Manifestations scientifiques <no-reply@univ-annaba.dz>}
       AUTH_FAILURE_LIMIT: ${AUTH_FAILURE_LIMIT:-10}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
     volumes:
       - storage:/data/storage
     ports:

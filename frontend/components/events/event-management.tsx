@@ -46,6 +46,7 @@ interface RegistrationStats {
 
 /** Gestion d'une manifestation : comité scientifique, appel à communications, critères, participants et documents. */
 export function EventManagement({ event, onChange }: { event: ScientificEvent; onChange: () => void }) {
+  const { user } = useApp()
   const perms = event.permissions ?? {}
   return (
     <>
@@ -55,7 +56,8 @@ export function EventManagement({ event, onChange }: { event: ScientificEvent; o
           <CfpSection event={event} onChange={onChange} />
         </div>
       )}
-      {perms.canManageCommittee && <CriteriaSection event={event} onChange={onChange} />}
+      {/* La grille d'évaluation n'est pas proposée dans l'espace du directeur de laboratoire. */}
+      {perms.canManageCommittee && user?.role !== 'directeur_labo' && <CriteriaSection event={event} onChange={onChange} />}
       {perms.canManageAttendance && <ParticipantsSection event={event} />}
     </>
   )
@@ -234,7 +236,7 @@ function CfpSection({ event, onChange }: { event: ScientificEvent; onChange: () 
   return (
     <SectionCard
       title="Appel à communications"
-      description={cfp?.isOpen ? 'Soumissions ouvertes sur la page publique.' : approved ? 'Configurez puis publiez l’appel.' : 'Publication possible après la validation N3.'}
+      description={cfp?.isOpen ? 'Soumissions ouvertes sur la page publique.' : approved ? 'Configurez puis publiez l’appel.' : 'Publication possible après la validation du Rectorat.'}
       actions={<Megaphone className="size-5 text-muted-foreground" aria-hidden />}
     >
       <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">

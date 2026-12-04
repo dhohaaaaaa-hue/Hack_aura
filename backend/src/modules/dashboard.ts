@@ -1,11 +1,11 @@
 /**
  * Tableau de bord de pilotage (application séparée, servie sous /dashboard).
  *
- * Accès (CDC Hackathon R6, § 3) — réservé aux profils de pilotage N1, N2, N3 (et à l'administrateur),
+ * Accès (CDC Hackathon R6, § 3) — réservé aux profils de pilotage : chef de département, doyen, Rectorat (et administrateur),
  * toujours calculé par le serveur à partir de la session :
- *  - Rectorat (N3) et administrateur : toute l'université ; seuls à GÉRER les objectifs annuels.
- *  - Faculté (N2, doyen) : sa faculté.   - Département (N1) : son département, en lecture seule.
- *  - Les autres profils (organisateur, N4, comité, ATS, auteurs, participants) : 403 ; ils travaillent dans leur espace.
+ *  - Rectorat et administrateur : toute l'université ; seuls à GÉRER les objectifs annuels.
+ *  - Faculté (doyen) : sa faculté.   - Département (chef de département) : son département, en lecture seule.
+ *  - Les autres profils (organisateur, directeur de laboratoire, comité, ATS, auteurs, participants) : 403 ; ils travaillent dans leur espace.
  * Contenu : indicateurs, inscriptions détaillées (étudiants compris) et tarifs négociés, enseignants organisateurs,
  * historique complet (validations, décisions, inscriptions, paiements, présences, attestations), rapport final (PO-04).
  * Tableau de bord du président (CO-06) : routes /dashboard/committee, utilisées par l'espace Comité de la plateforme.
@@ -71,7 +71,7 @@ export async function dashboardScope(auth: AuthContext): Promise<DashboardScope>
     default:
       break
   }
-  throw forbidden('Le tableau de bord est réservé au Département (N1), à la Faculté (N2) et au Rectorat (N3). Les organisateurs, le comité et l’ATS travaillent dans leur espace de la plateforme.')
+  throw forbidden('Le tableau de bord est réservé au chef de département, au doyen et au Rectorat. Les organisateurs, le comité et l’ATS travaillent dans leur espace de la plateforme.')
 }
 
 const query = z.object({
@@ -101,6 +101,7 @@ type Ev = Awaited<ReturnType<typeof scopedEvents>>[number]
 
 const statusKey: Record<EventStatus, string> = {
   DRAFT: 'brouillon',
+  PENDING_LAB_OPINION: 'attente_avis',
   PENDING_N2: 'attente_n2',
   PENDING_N3: 'attente_n3',
   APPROVED: 'validee',
@@ -130,7 +131,7 @@ function eventRow(e: Ev, scope: DashboardScope) {
     endDate: e.endDate.toISOString().slice(0, 10),
     faculty: e.faculty.name,
     laboratory: e.laboratory ? `${e.laboratory.name} (${e.laboratory.acronym})` : (e.laboratoryOther ?? ''),
-    /** PO-04 : rapport final transmis à N2 et N3 (et à l'organisateur) une fois la manifestation terminée */
+    /** PO-04 : rapport final transmis au doyen et au Rectorat (et à l'organisateur) une fois la manifestation terminée */
     finalReport: phase === 'terminee' && ['university', 'faculty'].includes(scope.level),
     registrations: regs.length,
     confirmed: confirmed.length,
@@ -166,7 +167,7 @@ export async function dashboardOverview(auth: AuthContext, q: z.infer<typeof que
   const decided = subs.filter((s) => s.status === 'ACCEPTED' || s.status === 'REJECTED')
   const assignments = subs.flatMap((s) => s.assignments).filter((a) => a.status !== 'DECLINED')
 
-  // Délais du circuit de validation : soumission → décision N2 → décision N3
+  // Délais du circuit de validation : soumission → décision du doyen → validation du Rectorat
   const n2Delays: number[] = []
   const n3Delays: number[] = []
   for (const e of events) {
@@ -203,7 +204,7 @@ export async function dashboardOverview(auth: AuthContext, q: z.infer<typeof que
   const pending = pendingStatus
     ? events
         .filter((e) => e.status === pendingStatus)
-        .map((e) => ({ id: e.id, title: e.title, since: (e.validations.at(-1)?.createdAt ?? e.updatedAt).toISOString(), level: pendingStatus === 'PENDING_N2' ? 'N2' : 'N3' }))
+        .map((e) => ({ id: e.id, title: e.title, since: (e.validations.at(-1)?.createdAt ?? e.updatedAt).toISOString(), level: pendingStatus === 'PENDING_N2' ? 'Décision du doyen' : 'Validation finale du Rectorat' }))
     : []
 
   const year = q.year ?? null
@@ -286,7 +287,7 @@ route(
     method: 'get',
     path: '/overview',
     tags: ['Tableau de bord'],
-    summary: 'Indicateurs de pilotage, calculés dans le périmètre de l’espace actif (Rectorat : université ; Doyen : faculté ; N1 : département ; N4 : laboratoire ; organisateur : ses manifestations ; ATS : présences)',
+    summary: 'Indicateurs de pilotage, calculés dans le périmètre de l’espace actif (Rectorat : université ; Doyen : faculté ; chef de département : département ; directeur de laboratoire : laboratoire ; organisateur : ses manifestations ; ATS : présences)',
     auth: true,
     query,
   },
@@ -347,10 +348,10 @@ route(
 route(
   dashboardRouter,
   '/dashboard',
-  { method: 'put', path: '/targets/:year', tags: ['Tableau de bord'], summary: 'Définir les objectifs annuels — réservé au Rectorat (N3) et à l’administrateur', auth: true, body: targetBody },
+  { method: 'put', path: '/targets/:year', tags: ['Tableau de bord'], summary: 'Définir les objectifs annuels — réservé au Rectorat et à l’administrateur', auth: true, body: targetBody },
   async ({ auth, params, body, req }) => {
     // Gestion : rôle vérifié en base (session), quel que soit l'espace affiché.
-    if (!hasRole(auth, 'RECTORATE')) throw forbidden('Seuls le Rectorat (N3) et l’administrateur gèrent le tableau de bord.')
+    if (!hasRole(auth, 'RECTORATE')) throw forbidden('Seuls le Rectorat et l’administrateur gèrent le tableau de bord.')
     const year = Number(params.year)
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw badRequest('Année invalide.')
     const t = await prisma.dashboardTarget.upsert({
@@ -365,7 +366,7 @@ route(
 
 // ───────── Tableau de bord du président du comité (CO-06) ─────────
 
-/** Manifestations dont l'utilisateur pilote le comité : présidence, ou organisation (A2 / N4), ou administrateur. */
+/** Manifestations dont l'utilisateur pilote le comité : présidence, ou organisation (organisateur / directeur de laboratoire), ou administrateur. */
 async function committeeEvents(auth: AuthContext) {
   const presided = await prisma.committeeMember.findMany({ where: { userId: auth.user.id, role: 'PRESIDENT' }, select: { eventId: true } })
   const candidates = await prisma.event.findMany({
@@ -476,7 +477,7 @@ route(
   },
 )
 
-// ───────── Détail pour N1 / N2 / N3 : inscriptions, enseignants, historique ─────────
+// ───────── Détail pour chef de département / doyen / Rectorat : inscriptions, enseignants, historique ─────────
 
 const scoped = async (auth: AuthContext, q: { year?: number; eventId?: string }) => {
   const scope = await dashboardScope(auth)
@@ -589,7 +590,7 @@ async function registrationRows(auth: AuthContext, q: z.infer<typeof regQuery>, 
 route(
   dashboardRouter,
   '/dashboard',
-  { method: 'get', path: '/registrations', tags: ['Tableau de bord'], summary: 'Inscriptions détaillées du périmètre (N1, N2, N3) : participant, étudiant/matricule, catégorie, tarif de base et négocié, paiement, présence, attestation', auth: true, query: regQuery },
+  { method: 'get', path: '/registrations', tags: ['Tableau de bord'], summary: 'Inscriptions détaillées du périmètre (chef de département, doyen, Rectorat) : participant, étudiant/matricule, catégorie, tarif de base et négocié, paiement, présence, attestation', auth: true, query: regQuery },
   async ({ auth, query: q }) => registrationRows(auth, q),
 )
 
@@ -667,13 +668,13 @@ const historyQuery = z.object({
 })
 
 const valLabel: Record<string, string> = { CREATE: 'Création du dossier', SUBMIT: 'Dossier soumis', APPROVE: 'Validation', REJECT: 'Refus', REQUEST_CHANGES: 'Corrections demandées', OPINION: 'Avis consultatif' }
-const levelLabel: Record<string, string> = { ORGANIZER: 'Organisateur', N4_LAB: 'Laboratoire (N4)', N1_DEPARTMENT: 'Département (N1)', N2_FACULTY: 'Faculté (N2)', N3_RECTORATE: 'Rectorat (N3)' }
+const levelLabel: Record<string, string> = { ORGANIZER: 'Organisateur', N4_LAB: 'Directeur de laboratoire', N1_DEPARTMENT: 'Chef de département', N2_FACULTY: 'Doyen', N3_RECTORATE: 'Rectorat' }
 const who = (u: { title?: string | null; firstName: string; lastName: string } | null | undefined) => (u ? [u.title, u.firstName, u.lastName].filter(Boolean).join(' ') : '')
 
 route(
   dashboardRouter,
   '/dashboard',
-  { method: 'get', path: '/history', tags: ['Tableau de bord'], summary: 'Historique horodaté du périmètre : validations N2/N3, décisions sur les soumissions, inscriptions, paiements, présences, attestations', auth: true, query: historyQuery },
+  { method: 'get', path: '/history', tags: ['Tableau de bord'], summary: 'Historique horodaté du périmètre : validations du doyen et du Rectorat, décisions sur les soumissions, inscriptions, paiements, présences, attestations', auth: true, query: historyQuery },
   async ({ auth, query: q }) => {
     const { eventWhere } = await scoped(auth, q)
     const LIMIT = 400

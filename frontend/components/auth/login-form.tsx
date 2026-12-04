@@ -5,19 +5,21 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 import { Eye, EyeOff, Loader2, LogIn } from 'lucide-react'
 import { toast } from 'sonner'
-import { SimpleSelect } from '@/components/shared/simple-select'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { errorMessage } from '@/lib/api'
-import { DEMO_PASSWORD, demoAccounts, type LoginKind } from '@/lib/demo-accounts'
 import { roleLabels } from '@/lib/roles'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
+export type LoginKind = 'etudiant' | 'personnel'
+
 /** Matricule étudiant : année (4 chiffres) + 8 chiffres. */
 const MATRICULE_RE = /^\d{12}$/
+/** Matricule du personnel et des comptes externes : préfixe (ENS, ATS, EXT, ADM) + 8 chiffres. */
+const STAFF_MATRICULE_RE = /^(ENS|ATS|EXT|ADM)\d{8}$/i
 
 export function validateIdentifier(kind: LoginKind, value: string): string | undefined {
   const v = value.trim()
@@ -29,7 +31,10 @@ export function validateIdentifier(kind: LoginKind, value: string): string | und
     if (year < 1960 || year > new Date().getFullYear() + 1) return 'Les 4 premiers chiffres du matricule doivent correspondre à une année valide.'
     return undefined
   }
-  if (!/^\S+@\S+\.\S+$/.test(v)) return 'Veuillez saisir une adresse e-mail valide.'
+  if (!v) return 'Saisissez votre adresse e-mail ou votre matricule.'
+  if (STAFF_MATRICULE_RE.test(v)) return undefined
+  if (!v.includes('@') && /^[a-z]{3}\d/i.test(v)) return 'Matricule du personnel : 3 lettres (ENS, ATS, EXT ou ADM) suivies de 8 chiffres.'
+  if (!/^\S+@\S+\.\S+$/.test(v)) return 'Veuillez saisir une adresse e-mail valide ou votre matricule.'
   return undefined
 }
 
@@ -37,26 +42,12 @@ export function LoginForm() {
   const router = useRouter()
   const params = useSearchParams()
   const { login } = useApp()
-  const requested = params.get('role')
-  const initial = Math.max(0, demoAccounts.findIndex((a) => a.role === requested))
-  const [account, setAccount] = useState(requested ? String(initial) : '')
-  const [kind, setKind] = useState<LoginKind>(requested ? demoAccounts[initial].kind : 'personnel')
-  const [identifier, setIdentifier] = useState(requested ? demoAccounts[initial].identifier : '')
-  const [password, setPassword] = useState(requested ? DEMO_PASSWORD : '')
+  const [kind, setKind] = useState<LoginKind>('personnel')
+  const [identifier, setIdentifier] = useState('')
+  const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [errors, setErrors] = useState<{ identifier?: string; password?: string; form?: string }>({})
   const [loading, setLoading] = useState(false)
-
-  function onAccountChange(v: string) {
-    setAccount(v)
-    const a = demoAccounts[Number(v)]
-    if (a) {
-      setKind(a.kind)
-      setIdentifier(a.identifier)
-      setPassword(DEMO_PASSWORD)
-      setErrors({})
-    }
-  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -85,16 +76,6 @@ export function LoginForm() {
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <Label htmlFor="role">Compte de démonstration</Label>
-        <SimpleSelect
-          id="role"
-          value={account}
-          onChange={onAccountChange}
-          placeholder="Pré-remplir avec un compte de démonstration"
-          options={demoAccounts.map((a, i) => ({ value: String(i), label: `${a.label} — ${a.name}` }))}
-        />
-      </div>
-      <div className="flex flex-col gap-2">
         <span id="kind-label" className="text-sm font-medium">Je suis</span>
         <div role="radiogroup" aria-labelledby="kind-label" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
           {(['etudiant', 'personnel'] as const).map((k) => (
@@ -107,7 +88,6 @@ export function LoginForm() {
                 if (k === kind) return
                 setKind(k)
                 setIdentifier('')
-                setAccount('')
                 setErrors({})
               }}
               className={cn(
@@ -121,15 +101,17 @@ export function LoginForm() {
         </div>
       </div>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="identifier">{kind === 'etudiant' ? 'Matricule' : 'Adresse e-mail'}</Label>
+        <Label htmlFor="identifier">{kind === 'etudiant' ? 'Matricule' : 'Adresse e-mail ou matricule'}</Label>
         <Input
           id="identifier"
-          name={kind === 'etudiant' ? 'matricule' : 'email'}
-          type={kind === 'etudiant' ? 'text' : 'email'}
+          name={kind === 'etudiant' ? 'matricule' : 'identifiant'}
+          type="text"
           inputMode={kind === 'etudiant' ? 'numeric' : 'email'}
+          autoCapitalize="none"
+          spellCheck={false}
           autoComplete="username"
           maxLength={kind === 'etudiant' ? 12 : 160}
-          placeholder={kind === 'etudiant' ? '202312345678' : undefined}
+          placeholder={kind === 'etudiant' ? '202312345678' : 'prenom.nom@univ-annaba.dz ou ENS12345678'}
           value={identifier}
           onChange={(e) => setIdentifier(kind === 'etudiant' ? e.target.value.replace(/\s/g, '') : e.target.value)}
           aria-invalid={!!errors.identifier}

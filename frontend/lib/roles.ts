@@ -1,6 +1,7 @@
 import {
   Award,
   BarChart3,
+  Bell,
   BadgeCheck,
   BedDouble,
   BookOpen,
@@ -39,35 +40,38 @@ export interface NavGroup {
 export const roleLabels: Record<Role, string> = {
   organisateur: 'Organisateur',
   directeur_labo: 'Directeur de laboratoire',
-  doyen: 'Doyen – Niveau N2',
-  rectorat: 'Rectorat – Niveau N3',
-  president_comite: 'Président du comité scientifique',
-  evaluateur: 'Évaluateur scientifique',
+  doyen: 'Doyen',
+  rectorat: 'Président du rectorat',
+  president_comite: 'Président scientifique',
+  evaluateur: 'Évaluateur',
   auteur: 'Auteur',
-  participant: 'Participant',
+  participant: 'Étudiant / participant',
   agent_ats: 'Agent ATS',
-  chef_departement: 'Chef de département – N1',
+  chef_departement: 'Chef de département',
   admin: 'Administrateur',
+  service_manifestations: 'Service des manifestations',
 }
 
 export const roleDescriptions: Record<Role, string> = {
   organisateur: 'Proposer et piloter des manifestations',
-  directeur_labo: 'Suivre les manifestations du laboratoire',
-  doyen: 'Valider les demandes de la faculté (N2)',
-  rectorat: 'Validation finale des manifestations (N3)',
+  directeur_labo: 'Émettre l’avis du laboratoire sur les propositions',
+  doyen: 'Accepter ou refuser les demandes de la faculté',
+  rectorat: 'Validation finale des manifestations',
   president_comite: 'Affecter les évaluateurs et décider',
   evaluateur: 'Évaluer les communications en double aveugle',
   auteur: 'Soumettre et suivre ses communications',
   participant: 'S’inscrire, payer, obtenir badge et attestation',
   agent_ats: 'Accueil et contrôle de présence',
-  chef_departement: 'Suivre les manifestations du département (N1)',
+  chef_departement: 'Suivre les manifestations du département',
   admin: 'Superviser la plateforme et le journal d’audit',
+  service_manifestations: 'Suivre les propositions soumises et le programme (consultation)',
 }
 
 const overview: NavItem = { label: 'Tableau de bord', href: '/espace', icon: LayoutDashboard }
-/** Tableau de bord de pilotage : application séparée (/dashboard), même session et mêmes données — profils N1, N2, N3 et administrateur (CDC § 3). */
+/** Tableau de bord de pilotage : application séparée (/dashboard), même session et mêmes données — chef de département, doyen, Rectorat et administrateur (CDC § 3). */
 const pilotage: NavItem = { label: 'Pilotage & indicateurs', href: '/dashboard', icon: BarChart3, external: true }
 const general: NavGroup = { title: 'Général', items: [overview, pilotage] }
+const notifications: NavItem = { label: 'Notifications', href: '/espace/notifications', icon: Bell }
 const future: NavGroup = {
   title: 'Modules complémentaires',
   items: [
@@ -104,9 +108,9 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
   doyen: [
     general,
     {
-      title: 'Validation N2',
+      title: 'Décision du doyen',
       items: [
-        { label: 'Demandes à valider', href: '/espace/validations', icon: Gavel },
+        { label: 'Demandes à accepter', href: '/espace/validations', icon: Gavel },
         { label: 'Toutes les manifestations', href: '/espace/manifestations', icon: CalendarRange },
       ],
     },
@@ -114,7 +118,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
   rectorat: [
     general,
     {
-      title: 'Validation N3',
+      title: 'Validation finale',
       items: [
         { label: 'Demandes à valider', href: '/espace/validations', icon: ShieldCheck },
         { label: 'Programme universitaire', href: '/espace/manifestations', icon: CalendarRange },
@@ -199,6 +203,16 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
       ],
     },
     future,
+  ],
+  service_manifestations: [
+    { title: 'Général', items: [overview, notifications] },
+    {
+      title: 'Manifestations',
+      items: [
+        { label: 'Propositions et programme', href: '/espace/manifestations', icon: CalendarRange },
+        { label: 'Inscriptions', href: '/espace/participants', icon: Users },
+      ],
+    },
   ],
 }
 

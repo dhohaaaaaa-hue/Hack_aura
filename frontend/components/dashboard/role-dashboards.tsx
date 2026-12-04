@@ -66,7 +66,7 @@ function Greeting({ description, actions }: { description: string; actions?: Rea
 function OrganisateurDashboard() {
   const { events, registrations, papers, user } = useApp()
   const mine = events.filter((e) => e.organizerId === user?.id)
-  const pending = mine.filter((e) => ['attente_n2', 'attente_n3', 'validee_n2'].includes(e.status)).length
+  const pending = mine.filter((e) => ['attente_avis', 'attente_n2', 'attente_n3', 'validee_n2'].includes(e.status)).length
   const mineIds = mine.map((e) => e.id)
   return (
     <>
@@ -76,11 +76,11 @@ function OrganisateurDashboard() {
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Mes manifestations" value={mine.length} hint="Toutes années confondues" icon={CalendarCheck2} />
-        <StatCard label="En cours de validation" value={pending} hint="N2 ou N3" icon={Hourglass} accent="navy" />
+        <StatCard label="En cours de validation" value={pending} hint="Laboratoire, doyen ou Rectorat" icon={Hourglass} accent="navy" />
         <StatCard label="Inscriptions reçues" value={registrations.filter((r) => mineIds.includes(r.eventId) && r.status !== 'annulee').length} icon={Users} />
         <StatCard label="Communications reçues" value={mine.reduce((s, e) => s + (e.papersCount ?? 0), 0) || papers.filter((p) => mineIds.includes(p.eventId)).length} icon={FileText} accent="red" />
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <EventsQuickList title="Mes manifestations" events={mine.slice(0, 5)} empty="Aucune manifestation pour le moment." />
         <RecentActivity items={historyActivities(mine)} />
       </div>
@@ -89,50 +89,53 @@ function OrganisateurDashboard() {
   )
 }
 
-function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'admin' }) {
+function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'admin' | 'office' }) {
   const { events, user } = useApp()
   // Dossiers dont l'utilisateur voit le circuit complet (périmètre calculé par le serveur)
   const files = events.filter((e) => e.history.length > 0)
-  const pool = level === 'labo' ? files.filter((e) => e.permissions?.canManageCommittee || e.permissions?.canGiveOpinion) : files
+  const pool = level === 'labo' ? files.filter((e) => e.permissions?.canManageCommittee || e.permissions?.canSubmitAvis || e.status === 'attente_avis') : files
   const pending =
-    level === 'labo' || level === 'n1'
+    level === 'labo'
+      ? pool.filter((e) => e.permissions?.canSubmitAvis)
+      : level === 'n1'
       ? pool.filter((e) => e.permissions?.canGiveOpinion)
-      : level === 'admin'
-        ? pool.filter((e) => ['attente_n2', 'attente_n3'].includes(e.status))
+      : level === 'admin' || level === 'office'
+        ? pool.filter((e) => ['attente_avis', 'attente_n2', 'attente_n3'].includes(e.status))
         : pool.filter((e) => canDecide(user?.role, e))
   const validated = pool.filter((e) => e.status === 'validee')
   const refused = pool.filter((e) => e.status === 'refusee')
   const budget = validated.reduce((s, e) => s + (e.budgetAllocated ?? e.budget), 0)
   const titles = {
-    n2: `Examinez les demandes de manifestations de votre faculté (validation N2).`,
-    n3: 'Validation finale des manifestations scientifiques de l’université (niveau N3).',
-    labo: `Suivez les manifestations portées par votre laboratoire${user?.affiliation ? ` (${user.affiliation})` : ''}.`,
-    n1: 'Suivez les manifestations de votre département et émettez un avis consultatif (N1).',
+    n2: `Examinez les demandes de manifestations de votre faculté et l’avis du directeur de laboratoire, puis acceptez ou refusez chaque demande.`,
+    n3: 'Validation finale des manifestations scientifiques de l’université.',
+    labo: `Consultez les propositions de votre laboratoire${user?.affiliation ? ` (${user.affiliation})` : ''} et déposez votre avis officiel (PDF).`,
+    n1: 'Suivez les manifestations de votre département et émettez un avis consultatif.',
     admin: 'Vue d’ensemble de la plateforme : circuit de validation, manifestations et inscriptions.',
+    office: 'Suivi des propositions soumises (doyen puis Rectorat) et du programme validé. Consultation uniquement : les décisions relèvent du doyen et du Rectorat.',
   }
   return (
     <>
       <Greeting
         description={titles[level]}
         actions={
-          level === 'admin' ? (
+          level === 'admin' || level === 'office' ? (
             <ActionLink href="/espace/manifestations" icon={Gavel}>Toutes les manifestations</ActionLink>
           ) : (
-            <ActionLink href="/espace/validations" icon={Gavel}>{level === 'labo' || level === 'n1' ? 'Avis à émettre' : 'Demandes à valider'}</ActionLink>
+            <ActionLink href="/espace/validations" icon={Gavel}>{level === 'labo' || level === 'n1' ? 'Avis à émettre' : level === 'n2' ? 'Demandes à accepter' : 'Demandes à valider'}</ActionLink>
           )
         }
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="En attente de décision" value={pending.length} hint="À traiter en priorité" icon={Hourglass} accent="red" />
+        <StatCard label={level === 'office' ? 'En cours de validation' : 'En attente de décision'} value={pending.length} hint={level === 'office' ? 'Doyen ou Rectorat' : 'À traiter en priorité'} icon={Hourglass} accent="red" />
         <StatCard label="Validées" value={validated.length} hint="Dans votre périmètre" icon={CheckCircle2} />
         <StatCard label="Refusées" value={refused.length} icon={XCircle} accent="navy" />
-        <StatCard label="Budget validé" value={formatDZD(budget)} hint="Budget alloué (N3)" icon={Coins} />
+        <StatCard label="Budget validé" value={formatDZD(budget)} hint="Budget alloué par le Rectorat" icon={Coins} />
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-        <EventsQuickList title="Demandes en attente" events={pending} empty="Aucune demande en attente. Tout est à jour." href="/espace/validations" />
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
+        <EventsQuickList title={level === 'office' ? 'Propositions en cours de validation' : 'Demandes en attente'} events={pending} empty="Aucune demande en attente. Tout est à jour." href={level === 'office' ? '/espace/manifestations' : '/espace/validations'} />
         <StatusDistribution events={pool} />
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <ActivityChart title="Activité de l’université" />
         <RecentActivity items={historyActivities(pool)} />
       </div>
@@ -379,6 +382,8 @@ export function RoleDashboard() {
       return <ValidatorDashboard level="n1" />
     case 'admin':
       return <ValidatorDashboard level="admin" />
+    case 'service_manifestations':
+      return <ValidatorDashboard level="office" />
     default:
       return null
   }

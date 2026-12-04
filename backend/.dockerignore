@@ -4,3 +4,4 @@ storage
 storage-test
 .env
 *.log
+*.local.json

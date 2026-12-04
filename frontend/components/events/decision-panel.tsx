@@ -12,12 +12,21 @@ import { SimpleSelect } from '@/components/shared/simple-select'
 import { apiFetch, errorMessage } from '@/lib/api'
 import { eventStatusMeta, formatDZD } from '@/lib/labels'
 import { useApp, type EventDecision } from '@/lib/store'
+import { AvisButton } from './lab-avis'
 import type { ScientificEvent } from '@/lib/types'
 
-const copy: Record<EventDecision, { title: string; confirm: string; description: string }> = {
-  valider: { title: 'Valider la demande', confirm: 'Confirmer la validation', description: 'La manifestation passera à l’étape suivante du circuit.' },
+type Copy = Record<EventDecision, { title: string; confirm: string; description: string }>
+/** Doyen : décision sur la demande (distincte de l'avis du directeur de laboratoire). */
+const deanCopy: Copy = {
+  valider: { title: 'Accepter la demande', confirm: 'Confirmer l’acceptation', description: 'La demande sera transmise au Rectorat pour validation finale ; l’organisateur et le Rectorat seront notifiés.' },
   corriger: { title: 'Demander des corrections', confirm: 'Renvoyer à l’organisateur', description: 'L’organisateur sera invité à compléter son dossier.' },
-  refuser: { title: 'Refuser la demande', confirm: 'Confirmer le refus', description: 'Cette décision est définitive pour la présente demande.' },
+  refuser: { title: 'Refuser la demande', confirm: 'Confirmer le refus', description: 'Le motif est obligatoire ; il sera communiqué à l’organisateur et au directeur du laboratoire.' },
+}
+/** Rectorat : validation finale, puis publication. */
+const rectorateCopy: Copy = {
+  valider: { title: 'Valider définitivement', confirm: 'Confirmer la validation finale', description: 'La manifestation sera publiée sur la page d’accueil et dans la liste des manifestations.' },
+  corriger: { title: 'Demander des corrections', confirm: 'Renvoyer à l’organisateur', description: 'L’organisateur sera invité à compléter son dossier.' },
+  refuser: { title: 'Refuser la demande', confirm: 'Confirmer le refus', description: 'Le motif est obligatoire ; il sera communiqué à l’organisateur et au doyen.' },
 }
 
 /** Affichage uniquement : le serveur revérifie systématiquement le droit de décider (faculté du doyen, rectorat). */
@@ -28,7 +37,11 @@ export function canDecide(role: string | undefined, event: ScientificEvent) {
 }
 
 export function canGiveOpinion(role: string | undefined, event: ScientificEvent) {
-  return (role === 'directeur_labo' || role === 'chef_departement') && !!event.permissions?.canGiveOpinion
+  return role === 'chef_departement' && !!event.permissions?.canGiveOpinion
+}
+
+export function canSubmitAvis(role: string | undefined, event: ScientificEvent) {
+  return role === 'directeur_labo' && !!event.permissions?.canSubmitAvis
 }
 
 export function DecisionButtons({ event, compact }: { event: ScientificEvent; compact?: boolean }) {
@@ -40,9 +53,11 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  if (canSubmitAvis(user?.role, event)) return <AvisButton event={event} compact={compact} />
   if (canGiveOpinion(user?.role, event)) return <OpinionButton event={event} compact={compact} />
   if (!canDecide(user?.role, event)) return null
   const isN3 = user?.role === 'rectorat'
+  const copy = isN3 ? rectorateCopy : deanCopy
 
   async function confirm() {
     if (!decision) return
@@ -65,7 +80,7 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
           : undefined,
       )
       const fn = decision === 'refuser' ? toast.error : toast.success
-      fn(copy[decision].title.replace('la demande', '').trim() + ' : effectué', { description: `Nouveau statut : ${eventStatusMeta[status].label}` })
+      fn(`${copy[decision].title} : décision enregistrée`, { description: `Nouveau statut : ${eventStatusMeta[status].label}` })
       setDecision(null)
       setComment('')
       setBudget('')
@@ -82,18 +97,21 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div className={compact ? 'flex flex-col items-stretch gap-1.5' : 'flex flex-wrap gap-2'}>
         <Button className={size} onClick={() => { setDecision('valider'); setBudget(isN3 && event.budget ? String(event.budget) : '') }}>
           <CheckCircle2 aria-hidden />
-          Valider
+          {isN3 ? (compact ? 'Valider' : 'Valider définitivement') : 'Accepter la demande'}
         </Button>
-        <Button variant="outline" className={size} onClick={() => setDecision('corriger')}>
-          <CornerUpLeft aria-hidden />
-          {compact ? 'Corrections' : 'Demander des corrections'}
-        </Button>
+        {/* Dans la liste du doyen : « Accepter » / « Refuser » ; la demande de corrections reste disponible sur la fiche. */}
+        {(!compact || isN3) && (
+          <Button variant="outline" className={size} onClick={() => setDecision('corriger')}>
+            <CornerUpLeft aria-hidden />
+            {compact ? 'Corrections' : 'Demander des corrections'}
+          </Button>
+        )}
         <Button variant="destructive" className={size} onClick={() => setDecision('refuser')}>
           <XCircle aria-hidden />
-          Refuser
+          Refuser la demande
         </Button>
       </div>
       <Dialog open={!!decision} onOpenChange={(o) => !o && !busy && setDecision(null)}>
@@ -129,7 +147,7 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   aria-invalid={!!error}
-                  placeholder={decision === 'valider' ? 'Avis favorable du conseil scientifique…' : 'Précisez les éléments à revoir…'}
+                  placeholder={decision === 'valider' ? (isN3 ? 'Manifestation inscrite au programme…' : 'Ressources de la faculté disponibles…') : 'Précisez le motif de la décision…'}
                 />
                 {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
               </div>
@@ -154,7 +172,7 @@ const opinionOptions = [
   { value: 'defavorable', label: 'Avis défavorable' },
 ]
 
-/** Avis consultatif N1 (chef de département) / N4 (directeur de laboratoire), versé à l'historique du dossier. */
+/** Avis consultatif du chef de département, versé à l'historique du dossier. */
 function OpinionButton({ event, compact }: { event: ScientificEvent; compact?: boolean }) {
   const { refreshEvents } = useApp()
   const [open, setOpen] = useState(false)

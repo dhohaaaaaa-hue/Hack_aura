@@ -47,7 +47,7 @@ export function StatusDistribution({ events }: { events: ScientificEvent[] }) {
   const data = groups.map((g) => ({
     name: g.label,
     value: events.filter((e) =>
-      g.key === 'pending' ? ['attente_n2', 'attente_n3', 'validee_n2'].includes(e.status) : e.status === g.key,
+      g.key === 'pending' ? ['attente_avis', 'attente_n2', 'attente_n3', 'validee_n2'].includes(e.status) : e.status === g.key,
     ).length,
     color: g.color,
   }))

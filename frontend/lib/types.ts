@@ -10,6 +10,7 @@ export type Role =
   | 'agent_ats'
   | 'chef_departement'
   | 'admin'
+  | 'service_manifestations'
 
 export type EventType =
   | 'Conférence internationale'
@@ -22,6 +23,7 @@ export type EventType =
 
 export type EventStatus =
   | 'brouillon'
+  | 'attente_avis'
   | 'attente_n2'
   | 'validee_n2'
   | 'attente_n3'
@@ -33,8 +35,8 @@ export interface Decision {
   id: string
   date: string
   actor: string
-  level: 'Organisateur' | 'Directeur de laboratoire' | 'Doyen (N2)' | 'Rectorat (N3)'
-  action: 'Soumission' | 'Validation' | 'Refus' | 'Demande de correction' | 'Modification' | 'Création'
+  level: 'Organisateur' | 'Directeur de laboratoire' | 'Chef de département' | 'Doyen' | 'Rectorat'
+  action: 'Soumission' | 'Validation' | 'Refus' | 'Demande de correction' | 'Modification' | 'Création' | 'Avis'
   comment?: string
   timestamp?: string
   fromStatus?: EventStatus
@@ -61,6 +63,12 @@ export interface EventCfp {
   reviewersPerSubmission: number
 }
 
+export interface BudgetLine {
+  category: string
+  label: string
+  amount: number
+}
+
 export interface EventPermissions {
   canEdit?: boolean
   canSubmit?: boolean
@@ -70,6 +78,9 @@ export interface EventPermissions {
   canManageSubmissions?: boolean
   canManageRegistrations?: boolean
   canDecideSubmissions?: boolean
+  canDownloadProposal?: boolean
+  /** Directeur du laboratoire porteur : dépôt de l'avis officiel (PDF) */
+  canSubmitAvis?: boolean
   [key: string]: boolean | undefined
 }
 
@@ -104,6 +115,12 @@ export interface ScientificEvent {
   notificationDate?: string
   registrationDeadline?: string
   budget: number
+  /** Budget détaillé par poste (le total constitue le budget demandé) */
+  budgetLines?: BudgetLine[]
+  /** Date de soumission (ISO) */
+  submittedAt?: string
+  /** Motif du dernier refus ou de la dernière demande de correction */
+  rejectionReason?: string
   documents: string[]
   status: EventStatus
   cover: string
@@ -139,6 +156,22 @@ export interface ScientificEvent {
   criteria?: EvaluationCriterion[]
   permissions?: EventPermissions
   organizerId?: string
+  organizerName?: string
+  facultyName?: string
+  departmentName?: string
+  /** Avis officiel du directeur de laboratoire (document distinct de la proposition et des pièces jointes) */
+  labOpinions?: LabOpinion[]
+}
+
+export interface LabOpinion {
+  id: string
+  opinion: 'favorable' | 'reserve' | 'defavorable'
+  label: string
+  comment?: string
+  author: string
+  timestamp: string
+  fileName: string
+  fileSize?: number
 }
 
 export type PaperStatus =
@@ -226,6 +259,8 @@ export interface Registration {
   id: string
   eventId: string
   participantName: string
+  /** Matricule du compte (inscription avec compte) */
+  matricule?: string
   email: string
   institution: string
   category: ParticipantCategory
@@ -277,12 +312,15 @@ export interface PaymentTransaction {
 
 export interface Notification {
   id: string
+  type?: string
   title: string
   body: string
   date: string
   read: boolean
   href?: string
   createdAt?: string
+  /** Manifestation concernée */
+  event?: { id: string; title: string; slug: string }
 }
 
 export interface DemoUser {

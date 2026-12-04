@@ -47,3 +47,27 @@ export function eventEndsAt(ev: EventClock) {
 export const eventHasEnded = (ev: EventClock, now = new Date()) => now.getTime() >= eventEndsAt(ev).getTime()
 
 export const CERTIFICATE_NOT_YET = 'Disponible après la fin de l’événement'
+
+// ─────────── Délai de soumission d'une proposition ───────────
+
+/** Date du jour (AAAA-MM-JJ) dans le fuseau donné. */
+export function localToday(tz = 'Africa/Algiers', now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/**
+ * Dernier jour où une proposition peut être soumise : un mois calendaire avant le début.
+ * 10 février 2027 → 10 janvier 2027 ; 31 mars → 28 (ou 29) février.
+ */
+export function latestSubmissionDate(startDate: string) {
+  const [y, m, d] = startDate.split('-').map(Number)
+  const prevMonth = m === 1 ? 12 : m - 1
+  const year = m === 1 ? y - 1 : y
+  const lastDay = new Date(Date.UTC(year, prevMonth, 0)).getUTCDate()
+  return `${year}-${String(prevMonth).padStart(2, '0')}-${String(Math.min(d, lastDay)).padStart(2, '0')}`
+}
+
+/** Vrai si une proposition débutant le `startDate` peut encore être soumise aujourd'hui. */
+export function canSubmitBefore(startDate: string, today: string) {
+  return today <= latestSubmissionDate(startDate)
+}

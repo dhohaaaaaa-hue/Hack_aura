@@ -41,8 +41,8 @@ describe('Scénario officiel du jury (22 étapes)', () => {
       objectives: ['Partager les retours d’expérience.', 'Proposer une charte d’usage.'],
       themes: ['IA générative', 'Pédagogie', 'Éthique'],
       responsible: 'Pr. Nabil Farah',
-      startDate: inDays(30),
-      endDate: inDays(30),
+      startDate: inDays(45),
+      endDate: inDays(45),
       location: 'Amphithéâtre B, Campus Sidi Amar',
       submissionDeadline: inDays(20),
       budget: 350000,
@@ -62,7 +62,7 @@ describe('Scénario officiel du jury (22 étapes)', () => {
     expect((await anon().get(`/api/public/events/${slug}`)).status).toBe(404)
   })
 
-  it('3. le doyen (N2) valide', async () => {
+  it('3. le doyen accepte la demande', async () => {
     const res = await dean.post(`/api/events/${eventId}/validations`).send({ decision: 'valider', comment: 'Pertinence avérée, salle disponible.', relevance: 5, resourcesNote: 'Amphithéâtre B réservé.' })
     expect(res.status).toBe(200)
     expect(res.body.status).toBe('attente_n3')
@@ -70,14 +70,14 @@ describe('Scénario officiel du jury (22 étapes)', () => {
     expect((await dean.post(`/api/events/${eventId}/validations`).send({ decision: 'valider' })).status).toBe(403)
   })
 
-  it('4. le rectorat (N3) valide le budget et attribue un code budgétaire', async () => {
+  it('4. le Rectorat valide définitivement le budget et attribue un code budgétaire', async () => {
     const res = await rectorate.post(`/api/events/${eventId}/validations`).send({ decision: 'valider', budgetAllocated: 300000, budgetCode: 'BUD-2027-JE-IAG', comment: 'Budget arrêté à 300 000 DA.' })
     expect(res.status).toBe(200)
     expect(res.body.status).toBe('validee')
     expect(res.body.budgetCode).toBe('BUD-2027-JE-IAG')
     expect(res.body.budgetAllocated).toBe(300000)
     const levels = res.body.history.map((h: { level: string; action: string }) => `${h.level}:${h.action}`)
-    expect(levels).toEqual(expect.arrayContaining(['Doyen (N2):Validation', 'Rectorat (N3):Validation']))
+    expect(levels).toEqual(expect.arrayContaining(['Doyen:Validation', 'Rectorat:Validation']))
     for (const h of res.body.history) {
       expect(h.actor).toBeTruthy()
       expect(h.timestamp).toBeTruthy()

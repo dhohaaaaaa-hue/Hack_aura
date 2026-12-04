@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { EmptyState, PageHeader, SectionCard } from '@/components/shared/page-blocks'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { downloadFile, errorMessage } from '@/lib/api'
+import { downloadSigned, errorMessage } from '@/lib/api'
 import { useApi } from '@/lib/use-api'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -123,7 +123,7 @@ function ReviewFormInner({ paper }: { paper: Paper }) {
               <div className="flex flex-wrap gap-2">{paper.keywords.map((k) => <span key={k} className="rounded-full border bg-surface px-2.5 py-1 text-xs">{k}</span>)}</div>
               <button
                 type="button"
-                onClick={() => downloadFile(`/submissions/${paper.id}/file`, paper.fileName).catch((err) => toast.error(errorMessage(err)))}
+                onClick={() => downloadSigned(`/submissions/${paper.id}/file-url`, paper.fileName).catch((err) => toast.error(errorMessage(err)))}
                 className="flex w-fit items-center gap-2 text-sm font-medium text-primary hover:underline"
               >
                 <FileText className="size-4" aria-hidden />

@@ -19,7 +19,12 @@ const DB_URL = process.env.E2E_DATABASE_URL ?? 'postgresql://r6:r6pass@localhost
 
 const BASE = (process.argv[2] ?? process.env.E2E_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 const OUT = join(here, 'out')
-const PASSWORD = 'demo1234'
+/**
+ * Mots de passe : un par compte, générés par le jeu de données (backend/seed-accounts.local.json, hors dépôt).
+ * E2E_PASSWORD force un mot de passe commun (jeu chargé avec SEED_PASSWORD).
+ */
+const CREDENTIALS = process.env.E2E_PASSWORD ? [] : JSON.parse(readFileSync(join(here, '../backend/seed-accounts.local.json'), 'utf8')).accounts
+const passwordOf = (id) => process.env.E2E_PASSWORD ?? CREDENTIALS.find((a) => a.identifiant === id || a.matricule === id)?.motDePasse ?? ''
 mkdirSync(OUT, { recursive: true })
 
 const inDays = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10)
@@ -53,7 +58,7 @@ async function actor(identifier) {
     // Étudiant : matricule ; personnel : e-mail
     await page.getByRole('radio', { name: /^\d+$/.test(identifier) ? 'Étudiant' : 'Personnel' }).click()
     await page.locator('#identifier').fill(identifier)
-    await page.locator('#password').fill(PASSWORD)
+    await page.locator('#password').fill(passwordOf(identifier))
     await page.locator('form button[type=submit]').click()
     await page.waitForURL(/\/espace/)
   }
@@ -105,50 +110,91 @@ async function step(label, page, fn) {
   }
 }
 
-let director, chef, dean, rector, president, reviewer, author, guest, ats
+let organizer, chef, dean, rector, president, reviewer, author, guest, ats
 const P = {}
 
 async function main() {
   browser = await chromium.launch()
   const pdf = await makePdf()
 
-  await step('1. Le directeur de laboratoire crée une journée d’étude', () => P.d, async () => {
-    director = P.d = await actor('n.farah@univ-annaba.dz')
-    await director.goto(`${BASE}/espace/manifestations/nouvelle`)
-    await director.locator('#title').fill(TITLE)
-    await choose(director, director.locator('#type'), 'Journée d’étude')
+  await step('1. L’organisatrice crée une journée d’étude', () => P.d, async () => {
+    organizer = P.d = await actor('a.bouzid@univ-annaba.dz')
+    await organizer.goto(`${BASE}/espace/manifestations/nouvelle`)
+    await organizer.locator('#title').fill(TITLE)
+    await choose(organizer, organizer.locator('#type'), 'Journée d’étude')
     for (const t of ['IA générative', 'Pédagogie', 'Éthique']) {
-      await director.locator('#themes').fill(t)
-      await director.locator('#themes').press('Enter')
+      await organizer.locator('#themes').fill(t)
+      await organizer.locator('#themes').press('Enter')
     }
-    await director.locator('#description').fill('Journée consacrée aux usages, aux risques et aux bonnes pratiques de l’IA générative dans l’enseignement supérieur et la recherche.')
-    await director.locator('#objectives').fill('Partager les retours d’expérience.\nProposer une charte d’usage.')
-    await director.getByRole('button', { name: 'Continuer' }).click()
-    const lab = director.locator('#laboratory')
-    if (!(await lab.textContent())?.includes('LRI')) await choose(director, lab, /LRI/)
-    await director.locator('#responsible').fill('Pr. Nabil Farah')
-    await director.locator('#startDate').fill(inDays(30))
-    await director.locator('#endDate').fill(inDays(30))
-    await director.locator('#location').fill('Amphithéâtre B, Campus Sidi Amar')
-    await director.locator('#submissionDeadline').fill(inDays(20))
-    await director.getByRole('button', { name: 'Continuer' }).click()
-    await director.locator('#budget').fill('350000')
+    await organizer.locator('#description').fill('Journée consacrée aux usages, aux risques et aux bonnes pratiques de l’IA générative dans l’enseignement supérieur et la recherche.')
+    await organizer.locator('#objectives').fill('Partager les retours d’expérience.\nProposer une charte d’usage.')
+    await organizer.getByRole('button', { name: 'Continuer' }).click()
+    const lab = organizer.locator('#laboratory')
+    if (!(await lab.textContent())?.includes('LRI')) await choose(organizer, lab, /LRI/)
+    await organizer.locator('#responsible').fill('Dr. Amina Bouzid')
+    // Règle d'un mois : une date trop proche bloque la soumission (message en français)
+    await organizer.locator('#startDate').fill(inDays(20))
+    await organizer.getByText('Soumission impossible : une proposition doit être soumise au moins un mois avant le début').first().waitFor()
+    await organizer.locator('#startDate').fill(inDays(45))
+    await organizer.locator('#endDate').fill(inDays(45))
+    await organizer.locator('#location').fill('Amphithéâtre B, Campus Sidi Amar')
+    await organizer.locator('#submissionDeadline').fill(inDays(20))
+    await organizer.getByRole('button', { name: 'Continuer' }).click()
+    // Budget détaillé : le total devient le budget demandé
+    await organizer.locator('#bl-label-0').fill('Hébergement des conférenciers invités')
+    await organizer.locator('#bl-amount-0').fill('150000')
+    await organizer.locator('#bl-label-1').fill('Pauses café et déjeuner')
+    await organizer.locator('#bl-amount-1').fill('120000')
+    await organizer.getByRole('button', { name: 'Ajouter un poste' }).click()
+    await organizer.locator('#bl-label-2').fill('Affiches, programmes et badges')
+    await organizer.locator('#bl-amount-2').fill('80000')
+    await organizer.getByText('350 000').first().waitFor()
     // Tarif étudiant négociable entre 1 800 et 2 200 DA (pas de 10 DA)
-    await director.getByLabel('Étudiant : tarif minimum').fill('1800')
-    await director.getByLabel('Étudiant : tarif maximum').fill('2200')
-    await director.getByRole('button', { name: 'Continuer' }).click()
-    return 'dossier rempli en 4 étapes'
+    await organizer.getByLabel('Étudiant : tarif minimum').fill('1800')
+    await organizer.getByLabel('Étudiant : tarif maximum').fill('2200')
+    await organizer.getByRole('button', { name: 'Continuer' }).click()
+    return 'dossier rempli en 4 étapes (soumission tardive refusée, budget détaillé 350 000 DA)'
   })
 
-  await step('2. La proposition est soumise à validation (Décanat)', () => P.d, async () => {
-    await director.getByRole('button', { name: 'Soumettre pour validation' }).click()
-    await director.waitForURL((u) => /\/espace\/manifestations\/(?!nouvelle$)[^/]+$/.test(u.pathname))
-    state.eventId = director.url().split('/').pop()
-    await director.getByText('En attente de validation N2').first().waitFor()
-    return `statut : en attente N2 (id ${state.eventId})`
+  await step('Fiche de proposition PDF (Télécharger PDF)', () => P.d, async () => {
+    const file = await download(organizer, () => organizer.getByRole('button', { name: 'Télécharger PDF' }).click())
+    return `${file} généré à partir du dossier enregistré`
   })
 
-  await step('Bonus. Avis consultatif du chef de département (N1)', () => P.c, async () => {
+  await step('2. La proposition est soumise : avis du directeur du laboratoire demandé', () => P.d, async () => {
+    await organizer.getByRole('button', { name: 'Soumettre pour validation' }).click()
+    await organizer.waitForURL((u) => /\/espace\/manifestations\/(?!nouvelle$)[^/]+$/.test(u.pathname))
+    state.eventId = organizer.url().split('/').pop()
+    await organizer.getByText('En attente de l’avis du directeur de laboratoire').first().waitFor()
+    return `statut : en attente de l’avis du directeur de laboratoire (id ${state.eventId})`
+  })
+
+  await step('2 bis. Le directeur du laboratoire consulte le dossier et dépose son avis officiel (PDF)', () => P.l, async () => {
+    const labDir = P.l = await actor('n.farah@univ-annaba.dz')
+    // La grille d'évaluation n'apparaît pas dans l'espace du directeur de laboratoire
+    await labDir.goto(`${BASE}/espace/manifestations/${state.eventId}`)
+    await labDir.getByRole('heading', { name: TITLE }).first().waitFor()
+    if (await labDir.getByText('Grille d’évaluation').count()) throw new Error('la grille d’évaluation ne doit pas être proposée au directeur de laboratoire')
+    await labDir.goto(`${BASE}/espace/validations`)
+    await labDir.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Déposer l’avis' }).click()
+    const pdf = await new Promise((resolve) => {
+      const doc = new PDFDocument()
+      const chunks = []
+      doc.on('data', (c) => chunks.push(c))
+      doc.on('end', () => resolve(Buffer.concat(chunks)))
+      doc.text('Avis favorable du directeur du LRI.')
+      doc.end()
+    })
+    await labDir.locator('#avis-file').setInputFiles({ name: 'avis-directeur-LRI.pdf', mimeType: 'application/pdf', buffer: pdf })
+    await labDir.locator('#avis-comment').fill('Journée en phase avec les axes du laboratoire.')
+    await labDir.getByRole('button', { name: 'Déposer et transmettre au doyen' }).click()
+    await toast(labDir, 'Avis déposé')
+    await labDir.close()
+    P.l = null
+    return 'avis favorable (PDF) versé au dossier, transmis au doyen'
+  })
+
+  await step('Bonus. Avis consultatif du chef de département', () => P.c, async () => {
     chef = P.c = await actor('chef.info@univ-annaba.dz')
     await chef.goto(`${BASE}/espace/validations`)
     await chef.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Émettre un avis' }).click()
@@ -160,23 +206,26 @@ async function main() {
     return 'avis versé à l’historique, statut inchangé'
   })
 
-  await step('3. Le doyen (N2) valide', () => P.dn, async () => {
+  await step('3. Le doyen lit l’avis du laboratoire et accepte la demande', () => P.dn, async () => {
     dean = P.dn = await actor('doyen.fsi@univ-annaba.dz')
     await dean.goto(`${BASE}/espace/validations`)
-    await dean.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Valider' }).click()
+    const row = dean.getByRole('row').filter({ hasText: TITLE })
+    await row.getByText('Organisateur : Dr. Amina Bouzid').waitFor()
+    await download(dean, () => row.getByRole('button', { name: 'Avis favorable' }).click())
+    await row.getByRole('button', { name: 'Accepter la demande' }).click()
     await dean.locator('#decision-comment').fill('Pertinence avérée, salle disponible.')
-    await dean.getByRole('button', { name: 'Confirmer la validation' }).click()
-    await toast(dean, 'attente de validation N3')
-    return 'transmise au Rectorat'
+    await dean.getByRole('button', { name: 'Confirmer l’acceptation' }).click()
+    await toast(dean, 'En attente du rectorat')
+    return 'avis téléchargé, demande acceptée et transmise au Rectorat'
   })
 
-  await step('4. Le Rectorat (N3) valide le budget et attribue un code budgétaire', () => P.r, async () => {
+  await step('4. Le Rectorat valide définitivement, fixe le budget et attribue un code budgétaire', () => P.r, async () => {
     rector = P.r = await actor('vrpg@univ-annaba.dz')
     await rector.goto(`${BASE}/espace/validations`)
     await rector.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Valider' }).click()
     await rector.locator('#decision-budget').fill('300000')
     await rector.locator('#decision-code').fill(`BUD-2027-JE-${stamp}`)
-    await rector.getByRole('button', { name: 'Confirmer la validation' }).click()
+    await rector.getByRole('button', { name: 'Confirmer la validation finale' }).click()
     await toast(rector, 'Validée')
     return `budget 300 000 DA, code BUD-2027-JE-${stamp}`
   })
@@ -192,8 +241,8 @@ async function main() {
   })
 
   await step('Préparation. Comité scientifique (5 membres dont 2 externes) et appel à communications', () => P.d, async () => {
-    await director.goto(`${BASE}/espace/manifestations/${state.eventId}`)
-    const committee = director.locator('section').filter({ hasText: 'Comité scientifique' }).first()
+    await organizer.goto(`${BASE}/espace/manifestations/${state.eventId}`)
+    const committee = organizer.locator('section').filter({ hasText: 'Comité scientifique' }).first()
     const members = [
       ['k.benmerzoug@univ-annaba.dz', 'Président(e)'],
       ['r.hamdi@univ-annaba.dz'],
@@ -202,19 +251,19 @@ async function main() {
       ['a.chaouch@usf.tn'],
     ]
     for (const [email, role] of members) {
-      if (!(await director.locator('#cm-email').isVisible())) await committee.getByRole('button', { name: 'Ajouter', exact: true }).click()
-      await director.locator('#cm-email').fill(email)
-      if (role) await choose(director, director.locator('#cm-role'), role)
-      await director.getByRole('button', { name: 'Ajouter au comité' }).click()
+      if (!(await organizer.locator('#cm-email').isVisible())) await committee.getByRole('button', { name: 'Ajouter', exact: true }).click()
+      await organizer.locator('#cm-email').fill(email)
+      if (role) await choose(organizer, organizer.locator('#cm-role'), role)
+      await organizer.getByRole('button', { name: 'Ajouter au comité' }).click()
       await committee.getByText(/membres? dont/).filter({ hasText: String(members.indexOf(members.find((m) => m[0] === email)) + 1) }).first().waitFor()
     }
     await committee.getByText('5 membres dont 2 externes').waitFor()
-    const cfp = director.locator('section').filter({ hasText: 'Appel à communications' }).first()
+    const cfp = organizer.locator('section').filter({ hasText: 'Appel à communications' }).first()
     await cfp.getByRole('switch', { name: 'Publier l’appel' }).click()
-    await director.locator('#cfp-reviewDeadline').fill(inDays(25))
-    await director.locator('#cfp-instructions').fill('PDF anonyme, 6 pages maximum.')
+    await organizer.locator('#cfp-reviewDeadline').fill(inDays(25))
+    await organizer.locator('#cfp-instructions').fill('PDF anonyme, 6 pages maximum.')
     await cfp.getByRole('button', { name: 'Enregistrer' }).click()
-    await toast(director, 'Appel à communications publié')
+    await toast(organizer, 'Appel à communications publié')
     return 'comité constitué, appel publié'
   })
 
@@ -249,7 +298,7 @@ async function main() {
 
   await step('7-8. Deux évaluateurs éligibles affectés automatiquement (aucun de l’établissement des auteurs)', () => P.p, async () => {
     president = P.p = await actor('k.benmerzoug@univ-annaba.dz')
-    await switchSpace(president, 'Président du comité scientifique')
+    await switchSpace(president, 'Président scientifique')
     await president.goto(`${BASE}/espace/comite?event=${state.eventId}`)
     const row = president.getByRole('row').filter({ hasText: PAPER })
     await row.waitFor()
@@ -384,9 +433,9 @@ async function main() {
     await locked.waitFor()
     expect(await locked.isDisabled(), 'le bouton d’attestation devrait être désactivé avant la fin')
     await guest.getByText('Disponible après la fin de l’événement').first().waitFor()
-    await director.goto(`${BASE}/espace/manifestations/${state.eventId}`)
-    await director.getByRole('button', { name: 'Émettre les attestations' }).click()
-    await director.getByText('Disponible après la fin de l’événement').first().waitFor()
+    await organizer.goto(`${BASE}/espace/manifestations/${state.eventId}`)
+    await organizer.getByRole('button', { name: 'Émettre les attestations' }).click()
+    await organizer.getByText('Disponible après la fin de l’événement').first().waitFor()
     // Fin de la manifestation (simulée en base : on ne peut pas attendre la date réelle)
     const { Client } = backendRequire('pg')
     const db = new Client({ connectionString: DB_URL })

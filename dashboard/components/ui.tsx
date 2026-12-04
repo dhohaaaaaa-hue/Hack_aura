@@ -82,6 +82,7 @@ const STATUS_TONE: Record<string, string> = {
   validee: 'bg-primary/10 text-primary',
   refusee: 'bg-brand-red/10 text-brand-red',
   a_corriger: 'bg-amber-100 text-amber-800',
+  attente_avis: 'bg-navy/10 text-navy',
   attente_n2: 'bg-navy/10 text-navy',
   attente_n3: 'bg-navy/10 text-navy',
   brouillon: 'bg-muted text-muted-foreground',

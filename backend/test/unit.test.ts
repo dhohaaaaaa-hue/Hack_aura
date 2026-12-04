@@ -69,6 +69,13 @@ describe('Affectation automatique des évaluateurs', () => {
     expect(conflictReason(sub('a', ['other']), r)).toBeNull()
   })
 
+  it('n’affecte jamais quelqu’un qui voit les auteurs (président, organisateur, N4 du laboratoire)', () => {
+    const chair = { ...reviewer('chair', 'lyon'), seesAuthors: true }
+    expect(conflictReason(sub('a', ['guelma']), chair)).toMatch(/identité des auteurs/)
+    const { plan } = planAssignment([sub('s1', ['guelma']), sub('s2', ['ubma'])], [chair, ...reviewers], 2, [])
+    expect(plan.map((p) => p.evaluatorId)).not.toContain('chair')
+  })
+
   it('ignore les affectations déclinées dans la charge mais ne réaffecte pas l’évaluateur', () => {
     const existing = [{ submissionId: 's1', evaluatorId: 'r3', status: 'DECLINED' as const }]
     const { plan } = planAssignment([sub('s1', ['ubma'])], reviewers, 2, existing)

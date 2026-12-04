@@ -20,7 +20,7 @@ import {
   submissionInclude,
   type SubmissionWithAll,
 } from '../common/serializers.js'
-import { contentDisposition, isPdf, readFile, saveFile } from '../common/storage.js'
+import { contentDisposition, isPdf, readFile, saveFile, signedFileUrl } from '../common/storage.js'
 import { config } from '../config.js'
 import type { Prisma } from '../generated/prisma/client.js'
 import { autoAssign, eligibilityFor, nextLabel, normalise } from './assignment.js'
@@ -260,6 +260,22 @@ route(
   async ({ auth, params }) => respond(auth, params.id),
 )
 
+/** Choisit le fichier selon la relation : les évaluateurs reçoivent UNIQUEMENT la copie anonymisée. */
+async function manuscriptFor(auth: AuthContext, id: string, version?: number) {
+  const s = await loadSubmission(id)
+  const rel = await relationTo(auth, s)
+  if (!rel) throw forbidden()
+  const file = await prisma.submissionFile.findFirst({
+    where: { submissionId: s.id, ...(version ? { version } : {}) },
+    orderBy: { version: 'desc' },
+    include: { originalFile: true, anonymizedFile: true },
+  })
+  if (!file) throw notFound('Aucun fichier.')
+  const stored = rel === 'evaluator' ? file.anonymizedFile : file.originalFile
+  const name = rel === 'evaluator' ? `${s.number}-anonyme-v${file.version}.pdf` : stored.originalName
+  return { s, rel, stored, name }
+}
+
 route(
   submissionsRouter,
   '/submissions',
@@ -273,22 +289,31 @@ route(
     query: z.object({ version: z.coerce.number().int().min(1).optional() }),
   },
   async ({ auth, params, query, res }) => {
-    const s = await loadSubmission(params.id)
-    const rel = await relationTo(auth, s)
-    if (!rel) throw forbidden()
-    const file = await prisma.submissionFile.findFirst({
-      where: { submissionId: s.id, ...(query.version ? { version: query.version } : {}) },
-      orderBy: { version: 'desc' },
-      include: { originalFile: true, anonymizedFile: true },
-    })
-    if (!file) throw notFound('Aucun fichier.')
-    const stored = rel === 'evaluator' ? file.anonymizedFile : file.originalFile
-    const name = rel === 'evaluator' ? `${s.number}-anonyme-v${file.version}.pdf` : stored.originalName
+    const { s, rel, stored, name } = await manuscriptFor(auth, params.id, query.version)
     await audit({ actorId: auth.user.id, action: `submission.download.${rel}`, entity: 'submission', entityId: s.id })
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', contentDisposition(name))
     res.setHeader('Cache-Control', 'private, no-store')
     res.send(await readFile(stored.storageKey))
+  },
+)
+
+route(
+  submissionsRouter,
+  '/submissions',
+  {
+    method: 'get',
+    path: '/:id/file-url',
+    tags: ['M3 · Soumissions'],
+    summary: 'URL signée et temporaire (5 min) du manuscrit — copie anonymisée pour les évaluateurs',
+    description: 'Les droits sont vérifiés à l’émission. L’URL renvoyée (`/api/files/{token}`) ne contient ni chemin de stockage ni identité, et expire.',
+    auth: true,
+    query: z.object({ version: z.coerce.number().int().min(1).optional() }),
+  },
+  async ({ auth, params, query }) => {
+    const { s, rel, stored, name } = await manuscriptFor(auth, params.id, query.version)
+    await audit({ actorId: auth.user.id, action: `submission.signed_url.${rel}`, entity: 'submission', entityId: s.id })
+    return signedFileUrl(stored.id, name)
   },
 )
 

@@ -444,10 +444,180 @@ export async function finalReportPdf(d: {
   doc.moveDown(0.8).font('bold').fontSize(13).fillColor(GREEN).text('3. Bilan financier')
   kv(doc, [
     ['Budget demandé', fmtMoney(d.budgetRequested)],
-    ['Budget alloué (N3)', fmtMoney(d.budgetAllocated)],
+    ['Budget alloué (Rectorat)', fmtMoney(d.budgetAllocated)],
     ['Recettes d’inscription (simulées)', fmtMoney(d.revenue)],
     ['Solde (alloué + recettes)', fmtMoney(d.budgetAllocated + d.revenue)],
   ])
   await verifyFooter(doc, d.code, 'Authenticité du rapport')
+  return toBuffer(doc)
+}
+
+// ─────────────────────────── M1 — Fiche de proposition ───────────────────────────
+
+export interface ProposalPdfData {
+  reference: string
+  statusLabel: string
+  title: string
+  titleEn?: string | null
+  type: string
+  dates: string
+  location: string
+  isInternational: boolean
+  organizer: string
+  organizerMatricule: string
+  organizerEmail?: string | null
+  responsible: string
+  structure: string
+  faculty: string
+  department?: string | null
+  contactEmail?: string | null
+  description: string
+  objectives: string[]
+  themes: string[]
+  submissionDeadline?: Date | null
+  registrationDeadline?: Date | null
+  submittedAt?: Date | null
+  budgetLines: Array<{ category: string; label: string; amount: number }>
+  budgetTotal: number
+  budgetAllocated?: number | null
+  budgetCode?: string | null
+  fees: Array<{ label: string; amount: number }>
+  attachments: string[]
+  history: Array<{ at: Date; actor: string; level: string; action: string; comment?: string | null }>
+  generatedAt: Date
+}
+
+/** Fiche de proposition imprimable (mise en page administrative) : reflète la dernière version enregistrée. */
+export async function proposalPdf(d: ProposalPdfData) {
+  const doc = create({ info: { Title: `Proposition — ${d.title}` }, bufferPages: true, margins: { top: 50, left: 50, right: 50, bottom: 80 } })
+  // Chaque nouvelle page (saut explicite ou automatique) reçoit l'en-tête de l'université.
+  doc.on('pageAdded', () => letterhead(doc, `Proposition ${d.reference}`))
+  const W = 495
+  const bottom = () => doc.page.height - 80
+  const ensure = (h: number) => {
+    if (doc.y + h > bottom()) doc.addPage()
+  }
+  const section = (n: number, title: string) => {
+    ensure(60)
+    doc.moveDown(0.8)
+    const y = doc.y
+    doc.rect(50, y, W, 22).fill('#eef4f1')
+    doc.rect(50, y, 3, 22).fill(GREEN)
+    doc.fillColor(NAVY).font('bold').fontSize(11).text(`${n}. ${title}`, 62, y + 6)
+    doc.x = 50
+    doc.y = y + 32
+  }
+
+  letterhead(doc, `Proposition ${d.reference}`)
+  doc.font('regular').fontSize(8.5).fillColor(MUTED).text('Vice-Rectorat chargé de la Post-Graduation et de la Recherche Scientifique', { align: 'center', width: W })
+  doc.moveDown(0.6)
+  doc.font('bold').fontSize(17).fillColor(NAVY).text('Fiche de proposition de manifestation scientifique', { align: 'center', width: W })
+  doc.moveDown(0.3)
+  doc.font('regular').fontSize(10).fillColor(MUTED).text(`État du dossier : ${d.statusLabel}${d.submittedAt ? ` · soumise le ${fmtDate(d.submittedAt)}` : ''}`, { align: 'center', width: W })
+
+  section(1, 'Identification')
+  kv(doc, [
+    ['Intitulé', d.title],
+    ...(d.titleEn ? ([['Intitulé (anglais)', d.titleEn]] as Array<[string, string]>) : []),
+    ['Type', `${d.type}${d.isInternational ? ' (portée internationale)' : ''}`],
+    ['Dates', d.dates],
+    ['Lieu', d.location],
+    ['Organisateur', `${d.organizer} — matricule ${d.organizerMatricule}`],
+    ['Responsable scientifique', d.responsible],
+    ['Structure organisatrice', d.structure],
+    ['Faculté', d.faculty],
+    ...(d.department ? ([['Département', d.department]] as Array<[string, string]>) : []),
+    ['Contact', d.contactEmail ?? d.organizerEmail ?? '—'],
+    ['Date limite des communications', d.submissionDeadline ? fmtDate(d.submissionDeadline) : '—'],
+    ['Date limite d’inscription', d.registrationDeadline ? fmtDate(d.registrationDeadline) : '—'],
+  ])
+
+  section(2, 'Présentation et objectifs scientifiques')
+  doc.font('regular').fontSize(10).fillColor(NAVY).text(d.description, { width: W, align: 'justify' })
+  doc.moveDown(0.6)
+  doc.font('bold').fontSize(10).text('Objectifs')
+  for (const o of d.objectives) {
+    ensure(16)
+    doc.font('regular').fontSize(10).text(`•  ${o}`, 60, doc.y, { width: W - 10 })
+  }
+  doc.moveDown(0.4)
+  doc.font('bold').fontSize(10).text('Thématiques', 50)
+  doc.font('regular').text(d.themes.join(' · '), 50, doc.y, { width: W })
+
+  section(3, 'Budget prévisionnel détaillé')
+  const cols = [50, 200, 435]
+  const row = (cells: string[], bold = false, fill?: string) => {
+    ensure(22)
+    const y = doc.y
+    const h = Math.max(18, doc.font(bold ? 'bold' : 'regular').fontSize(9.5).heightOfString(cells[1], { width: 228 }) + 8)
+    if (fill) doc.rect(50, y, W, h).fill(fill)
+    doc.fillColor(NAVY).font(bold ? 'bold' : 'regular').fontSize(9.5)
+    doc.text(cells[0], cols[0] + 6, y + 4, { width: 144 })
+    doc.text(cells[1], cols[1] + 4, y + 4, { width: 228 })
+    doc.text(cells[2], cols[2], y + 4, { width: 104, align: 'right' })
+    doc.moveTo(50, y + h).lineTo(50 + W, y + h).lineWidth(0.4).strokeColor(LINE).stroke()
+    doc.x = 50
+    doc.y = y + h
+  }
+  row(['Poste', 'Libellé', 'Montant'], true, '#f3f5f8')
+  if (d.budgetLines.length) for (const l of d.budgetLines) row([l.category, l.label, fmtMoney(l.amount)])
+  else row(['Budget global', 'Montant global (budget non détaillé)', fmtMoney(d.budgetTotal)])
+  row(['', 'Total demandé', fmtMoney(d.budgetTotal)], true, '#eef4f1')
+  if (d.budgetAllocated != null || d.budgetCode) {
+    doc.moveDown(0.5)
+    kv(doc, [
+      ['Budget alloué (Rectorat)', d.budgetAllocated != null ? fmtMoney(d.budgetAllocated) : '—'],
+      ['Code budgétaire', d.budgetCode ?? '—'],
+    ])
+  }
+  if (d.fees.length) {
+    ensure(50)
+    doc.moveDown(0.5)
+    doc.font('bold').fontSize(10).fillColor(NAVY).text('Droits d’inscription prévus', 50)
+    doc.font('regular').fontSize(9.5).text(d.fees.map((f) => `${f.label} : ${fmtMoney(f.amount)}`).join(' · '), 50, doc.y, { width: W })
+  }
+
+  section(4, 'Pièces jointes au dossier')
+  if (!d.attachments.length) doc.font('regular').fontSize(10).fillColor(MUTED).text('Aucune pièce jointe.')
+  for (const a of d.attachments) {
+    ensure(16)
+    doc.font('regular').fontSize(10).fillColor(NAVY).text(`•  ${a}`, 60, doc.y, { width: W - 10 })
+  }
+
+  section(5, 'Circuit de validation')
+  if (!d.history.length) doc.font('regular').fontSize(10).fillColor(MUTED).text('Aucune action enregistrée.')
+  for (const h of d.history) {
+    ensure(34)
+    doc.font('bold').fontSize(9.5).fillColor(NAVY).text(`${fmtDateTime(h.at)} — ${h.action} (${h.level})`, 50, doc.y, { width: W })
+    doc.font('regular').fontSize(9).fillColor(MUTED).text(`${h.actor}${h.comment ? ` : ${h.comment}` : ''}`, 50, doc.y, { width: W })
+    doc.moveDown(0.35)
+  }
+
+  // Visas
+  ensure(120)
+  doc.moveDown(1)
+  const y = doc.y
+  const boxes = ['L’organisateur', 'Le doyen de la faculté', 'Le Rectorat']
+  boxes.forEach((label, i) => {
+    const x = 50 + i * 168
+    doc.roundedRect(x, y, 159, 90, 4).lineWidth(0.6).strokeColor(LINE).stroke()
+    doc.font('bold').fontSize(9).fillColor(NAVY).text(label, x + 8, y + 8, { width: 143 })
+    doc.font('regular').fontSize(8).fillColor(MUTED).text('Date, nom et signature', x + 8, y + 72, { width: 143 })
+  })
+
+  // Pied de page numéroté sur chaque page
+  const range = doc.bufferedPageRange()
+  for (let i = 0; i < range.count; i++) {
+    doc.switchToPage(range.start + i)
+    doc.page.margins.bottom = 0 // écrire dans la marge sans déclencher de saut de page
+    const fy = doc.page.height - 50
+    doc.moveTo(50, fy - 8).lineTo(50 + W, fy - 8).lineWidth(0.4).strokeColor(LINE).stroke()
+    doc
+      .font('regular')
+      .fontSize(7.5)
+      .fillColor(MUTED)
+      .text(`Document généré le ${fmtDateTime(d.generatedAt)} à partir des données enregistrées sur la plateforme.`, 50, fy, { width: 380, lineBreak: false })
+      .text(`Page ${i + 1} / ${range.count}`, 445, fy, { width: 100, align: 'right', lineBreak: false })
+  }
   return toBuffer(doc)
 }
