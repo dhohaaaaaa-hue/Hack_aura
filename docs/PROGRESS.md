@@ -10,7 +10,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | 4 | M3 appel à communications et évaluation en double aveugle | Terminé |
 | 5 | M4 inscriptions et paiement simulé | Terminé |
 | 6 | M5 badges QR et attestations | Terminé |
-| 7 | Bonus | À faire |
+| 7 | Tableau de bord N1/N2/N3 (fait), puis bonus M6, M7, BIB, ASJP, rapport final | En cours |
 
 ## Phase 1 — vérifications
 
@@ -92,4 +92,15 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | Données de démo | journée d’étude aujourd’hui (10 inscrits, 3 déjà pointés) et séminaire passé (6 présents, 4 attestations déjà délivrées) |
 
 `cd api && npm test` : 57/57.
+
+## Phase 7 — tableau de bord N1 / N2 / N3 : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| Tableau de bord réservé au département (N1), au doyen (N2), au rectorat (N3) | `api/test/dashboard.test.ts` : refusé à l’étudiant, l’enseignant, l’ATS, l’externe |
+| Périmètre calculé côté serveur | test : N1 son département, N2 sa faculté (l’autre doyen ne voit pas la CIIA), N3 toute l’université avec filtre par faculté |
+| Indicateurs : événements, participants, présence, recettes, budget, communications | page `/espace/tableau-de-bord` ; Chromium N3 (1280 px), N2 (390 px, sans débordement), N1 |
+| Événements des enseignants, avis et décisions N2/N3 (échanges de validation), inscriptions d’étudiants, historique horodaté | sections du tableau de bord, testées par l’API |
+
+`cd api && npm test` : 60/60.
 

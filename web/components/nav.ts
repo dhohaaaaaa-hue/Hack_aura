@@ -10,6 +10,7 @@ export interface NavItem {
 /** Menu de l'espace privé : chaque entrée n'apparaît que pour les profils qui y ont droit (le serveur revérifie). */
 export const NAV: NavItem[] = [
   { href: '/espace', label: 'Accueil', show: () => true },
+  { href: '/espace/tableau-de-bord', label: 'Tableau de bord', show: (me) => me.permissions.dashboard },
   { href: '/espace/evenements', label: 'Événements', show: (me) => me.permissions.events !== 'none' || me.eventRoles.some((r) => r.role !== 'AUTHOR') },
   { href: '/espace/validations', label: 'Dossiers à valider', show: (me) => me.permissions.validateN2 || me.permissions.validateN3 },
   { href: '/espace/soumissions', label: 'Mes soumissions', show: (me) => !['N1_DEPARTMENT', 'N2_FACULTY', 'N3_RECTORATE', 'A3_ATS'].includes(me.profile) },
