@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
-import { ClipboardCheck, Download, Gavel, Loader2, Sparkles, UserPlus, X } from 'lucide-react'
+import { BellRing, ClipboardCheck, Download, Gavel, Loader2, Sparkles, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, PageHeader } from '@/components/shared/page-blocks'
 import { SimpleSelect } from '@/components/shared/simple-select'
@@ -195,6 +195,7 @@ export function CommitteeBoard() {
   const [pick, setPick] = useState<Record<string, string>>({})
   const [eligible, setEligible] = useState<Record<string, Eligibility[]>>({})
   const [autoBusy, setAutoBusy] = useState(false)
+  const [remindBusy, setRemindBusy] = useState(false)
   const eventIds = useMemo(() => [...new Set(papers.map((p) => p.eventId))], [papers])
   const [chosen, setChosen] = useState('')
   const eventId = chosen && eventIds.includes(chosen) ? chosen : eventIds[0] ?? ''
@@ -227,6 +228,21 @@ export function CommitteeBoard() {
     }
   }
 
+  /** CO-06 : relance des évaluateurs en retard (serveur : président ou organisateur, une fois par 24 h). */
+  async function remindLate() {
+    setRemindBusy(true)
+    try {
+      const r = await apiFetch<{ late: number; reminded: number; skipped: number }>(`/dashboard/committee/${eventId}/remind`, { method: 'POST' })
+      if (r.reminded) toast.success(`${r.reminded} évaluateur(s) relancé(s)`, { description: 'Notification et e-mail envoyés.' })
+      else if (r.late) toast.info('Déjà relancés au cours des dernières 24 h.')
+      else toast.info('Aucune évaluation en retard.')
+    } catch (err) {
+      toast.error('Relance impossible', { description: errorMessage(err) })
+    } finally {
+      setRemindBusy(false)
+    }
+  }
+
   async function removeAssignment(paper: Paper, assignmentId: string, label: string) {
     try {
       await apiFetch(`/submissions/${paper.id}/assignments/${assignmentId}`, { method: 'DELETE' })
@@ -253,6 +269,12 @@ export function CommitteeBoard() {
                 className="w-72"
                 options={eventIds.map((id) => ({ value: id, label: events.find((e) => e.id === id)?.title ?? papers.find((p) => p.eventId === id)?.eventTitle ?? id }))}
               />
+            )}
+            {eventId && (
+              <Button variant="outline" className="h-10 px-4" disabled={remindBusy} onClick={remindLate}>
+                {remindBusy ? <Loader2 className="animate-spin" aria-hidden /> : <BellRing aria-hidden />}
+                Relancer les retardataires
+              </Button>
             )}
             {eventId && (
               <Button className="h-10 px-4" disabled={autoBusy} onClick={runAuto}>

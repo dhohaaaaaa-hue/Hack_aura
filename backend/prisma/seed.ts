@@ -169,6 +169,7 @@ async function main() {
     { fac: fs_.id, dep: depBio.id, label: 'Département de Biologie' },
   ]
   const usedMatricules = new Set(['202300471826'])
+  const studentUsers: Array<{ id: string; firstName: string; lastName: string; email: string | null; matricule: string | null }> = []
   for (let i = 0; i < studentFirst.length; i++) {
     let matricule = ''
     do matricule = `${2019 + Math.floor(rand() * 7)}${String(Math.floor(rand() * 1e8)).padStart(8, '0')}`
@@ -177,7 +178,7 @@ async function main() {
     const place = studentPlaces[i % studentPlaces.length]
     const first = studentFirst[i]
     const last = studentLast[i % studentLast.length]
-    await mk({
+    const st = await mk({
       account: 'STUDENT',
       matricule,
       // Un étudiant sur deux a renseigné une adresse e-mail
@@ -191,6 +192,7 @@ async function main() {
       affiliation: place.label,
       roles: [{ role: 'PARTICIPANT' }],
     })
+    studentUsers.push(st)
   }
 
   // ───────── Manifestations ─────────
@@ -828,6 +830,27 @@ async function main() {
     if (i < 6) await settlePaid(reg.id, jsi.id, defaultFees[cat], 'EDAHABIA')
   }
 
+  // Inscriptions d'étudiants (comptes par matricule) : JSI'26, CIIA 2027, séminaire passé
+  const stEmail = (u: (typeof studentUsers)[number]) => u.email ?? `etu.${u.matricule}@etu.univ-annaba.dz`
+  const stDelta = [0, -50, 0, 30, -20, 0, 0, -50, 20, 0]
+  for (const [i, u] of studentUsers.slice(0, 10).entries()) {
+    const base = defaultFees.STUDENT
+    const reg = await register(jsi.id, 'jsi-2026', u.firstName, u.lastName, stEmail(u), 'Université Badji Mokhtar – Annaba', 'STUDENT', base, u.id, undefined, base > 0 ? stDelta[i] : 0)
+    if (base > 0 && i < 8) await settlePaid(reg.id, jsi.id, base + stDelta[i], pick(['CIB', 'EDAHABIA'] as const), i === 4)
+  }
+  for (const [i, u] of studentUsers.slice(10, 16).entries()) {
+    const base = ciiaFees.STUDENT
+    const delta = i % 3 === 1 ? -100 : 0
+    const reg = await register(ciia.id, 'ciia-2027', u.firstName, u.lastName, stEmail(u), 'Université Badji Mokhtar – Annaba', 'STUDENT', base, u.id, undefined, delta)
+    if (i < 4) await settlePaid(reg.id, ciia.id, base + delta, 'EDAHABIA')
+  }
+  const studentPast: Array<{ id: string }> = []
+  for (const u of studentUsers.slice(16, 20)) {
+    const reg = await register(past.id, 'sem-rayonnements-2026', u.firstName, u.lastName, stEmail(u), 'Université Badji Mokhtar – Annaba', 'STUDENT', 0, u.id, daysFromNow(-33))
+    await ensureDocuments(reg.id, past.id, ['BADGE'])
+    studentPast.push(reg)
+  }
+
   // Séminaire passé : présences enregistrées et attestations délivrées
   const pastFees = { PRESENTER: 3000, LISTENER: 1500, STUDENT: 0, STAFF: 1000 }
   const pastParticipant = await register(past.id, 'sem-rayonnements-2026', 'Yacine', 'Merabet', participant.email!, 'Université Badji Mokhtar – Annaba', 'LISTENER', 1500, participant.id, daysFromNow(-40))
@@ -844,6 +867,11 @@ async function main() {
     if (i === 9) continue // un inscrit absent : pas d'attestation
     await prisma.attendance.create({ data: { registrationId: r.id, day: daysFromNow(-20), checkedById: ats.id, checkedInAt: new Date(daysFromNow(-20).getTime() + 8.5 * 3600_000) } })
     if (i % 2 === 0) await prisma.attendance.create({ data: { registrationId: r.id, day: daysFromNow(-19), checkedById: ats.id, checkedInAt: new Date(daysFromNow(-19).getTime() + 8.75 * 3600_000) } })
+    await ensureDocuments(r.id, past.id, ['CERTIFICATE'])
+  }
+  for (const [i, r] of studentPast.entries()) {
+    if (i === 3) continue // un étudiant absent
+    await prisma.attendance.create({ data: { registrationId: r.id, day: daysFromNow(-20), checkedById: ats.id, checkedInAt: new Date(daysFromNow(-20).getTime() + 9 * 3600_000) } })
     await ensureDocuments(r.id, past.id, ['CERTIFICATE'])
   }
   // Code d'attestation stable pour la démonstration de la vérification publique

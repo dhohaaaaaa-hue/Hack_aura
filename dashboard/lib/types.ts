@@ -71,7 +71,8 @@ export interface Overview {
 }
 
 /** Espaces qui ouvrent le tableau de bord (le serveur reste seul juge). */
-export const DASHBOARD_ROLES = ['rectorat', 'admin', 'doyen', 'chef_departement', 'directeur_labo', 'organisateur', 'president_comite', 'agent_ats'] as const
+/** CDC § 3 : profils de pilotage N1 (département), N2 (faculté), N3 (rectorat), plus l'administrateur. */
+export const DASHBOARD_ROLES = ['rectorat', 'admin', 'doyen', 'chef_departement'] as const
 
 export const ROLE_LABELS: Record<string, string> = {
   rectorat: 'Rectorat – N3',
@@ -100,27 +101,75 @@ export const PHASE_LABELS: Record<EventRow['phase'], string> = {
   terminee: 'Terminée',
 }
 
-export interface CommitteeSubmission {
+export interface RegistrationRow {
   id: string
-  number: string
-  title: string
-  theme: string
+  reference: string
+  name: string
+  student: boolean
+  matricule: string | null
+  institution: string
+  event: string
+  eventId: string
+  organizer: string
+  category: string
+  basePrice: number
+  negotiatedPrice: number
+  priceDelta: number
   status: string
-  assigned: number
-  done: number
-  averageScore: number | null
-  recommendations: Array<{ label: string; score: number; recommendation: 'ACCEPT' | 'MINOR_REVISION' | 'REJECT' }>
-  late: Array<{ label: string; dueAt: string; remindedAt: string | null }>
+  paid: boolean
+  failedPayments: number
+  present: boolean
+  certificate: boolean
+  createdAt: string
 }
 
-export interface CommitteeEvent {
+export interface RegistrationsResponse {
+  total: number
+  page: number
+  pageSize: number
+  negotiation: {
+    registrations: number
+    students: number
+    negotiated: number
+    rate: number | null
+    discounts: number
+    increases: number
+    totalDelta: number
+    averageDelta: number | null
+    byCategory: Array<{ label: string; count: number; negotiated: number; totalDelta: number; base: number; negotiatedTotal: number }>
+  }
+  rows: RegistrationRow[]
+}
+
+export interface OrganizerEvent {
   id: string
   title: string
-  slug: string
-  reviewDeadline: string | null
-  progress: { submissions: number; assigned: number; done: number; rate: number | null; late: number; decided: number }
-  submissions: CommitteeSubmission[]
+  type: string
+  status: string
+  startDate: string
+  registrations: number
+  students: number
+  confirmed: number
+  present: number
+  negotiated: number
+  revenue: number
 }
 
-/** Espaces qui pilotent un comité scientifique (CO-06) */
-export const COMMITTEE_ROLES = ['president_comite', 'organisateur', 'directeur_labo', 'admin']
+export interface Organizer {
+  id: string
+  name: string
+  position: string
+  laboratory: string
+  events: OrganizerEvent[]
+  totals: { events: number; approved: number; registrations: number; students: number; present: number; negotiated: number; revenue: number }
+}
+
+export interface HistoryItem {
+  at: string
+  type: 'validation' | 'decision' | 'registration' | 'payment' | 'attendance' | 'certificate'
+  event: string
+  eventId: string
+  title: string
+  detail: string
+  actor: string
+}

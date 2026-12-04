@@ -134,23 +134,23 @@ Application séparée du site (dossier `dashboard/`, son propre build et son pro
 
 Tous les indicateurs sont calculés par le serveur (`GET /api/dashboard/overview`) à partir du rôle actif **en base** ; le navigateur n’envoie jamais de rôle ni de périmètre. Le filtre par faculté ne peut que restreindre le périmètre.
 
-Les droits suivent la matrice RBAC du cahier des charges (§ 3 : ✓ complet, ◎ partiel ou lecture seule, ✗ aucun accès) :
+Accès : **réservé aux profils de pilotage du cahier des charges (§ 3) — N1 Département, N2 Faculté, N3 Rectorat — et à l’administrateur**. Les organisateurs, directeurs de laboratoire, comités, ATS, auteurs et participants reçoivent un refus (403) et travaillent dans leur espace de la plateforme.
 
-| Profil (CDC) | Matrice : événements / inscriptions | Périmètre du tableau de bord | Budgets et recettes | Comité (CO-06) | Rapport final (PO-04) | Objectifs annuels |
-|---|---|---|---|---|---|---|
-| N3 Rectorat | ✓ / ◎ | Toute l’université (hors brouillons) | Lecture | | Oui | **Gère** |
-| Administrateur | | Toute l’université | Lecture | Oui | Oui | **Gère** |
-| N2 Faculté (doyen) | ✓ / ◎ | Sa faculté | Lecture | | Oui | Consulte |
-| N1 Département | ◎ / ◎ | Son département, lecture seule | Lecture | | | Consulte |
-| N4 Directeur de laboratoire | ✓ / ◎ | Son laboratoire | Lecture | Ses manifestations | Oui | Consulte |
-| A2 Organisateur | ✓ / ✓ | Ses manifestations | Lecture | Ses manifestations | Oui | Consulte |
-| Président du comité | (par événement) | Manifestations qu’il préside | | **Oui : relance** | | Consulte |
-| A3 Personnel ATS | ◎ / ✓ | Inscrits et présences des manifestations validées | | | | Consulte (sans budget) |
-| A1 Étudiant, auteur, évaluateur, participant externe | ✗ | Aucun accès (403) | | | | |
+| Profil | Périmètre | Objectifs annuels |
+|---|---|---|
+| N3 Rectorat / administrateur | Toute l’université | **Gère** |
+| N2 Faculté (doyen) | Sa faculté | Consulte |
+| N1 Département | Son département, lecture seule | Consulte |
 
-Pages : vue d’ensemble (indicateurs, manifestations par mois, statut des dossiers, par faculté ou structure, par type, objectifs), manifestations (recherche, filtre, export CSV `GET /api/dashboard/export.csv`, rapport final PDF des manifestations terminées), évaluation scientifique, **comité scientifique** (tableau de bord du président, exigence CO-06 : avancement des évaluations, notes, avis, évaluateurs en retard et bouton « Relancer les retardataires », `POST /api/dashboard/committee/:eventId/remind`, une relance au plus par évaluation et par 24 h, journalisée ; évaluateurs désignés par leur libellé anonyme, auteurs non affichés), inscriptions et présences, finances, objectifs annuels.
+Pages :
+- **Vue d’ensemble** : indicateurs (manifestations, participants, présence, soumissions, recettes, délais N2/N3), graphiques, dossiers en attente de décision, objectifs.
+- **Manifestations** : liste filtrable, export CSV, rapport final PDF (PO-04) des manifestations terminées.
+- **Inscriptions et négociations** : chaque inscription (étudiants avec matricule compris) avec catégorie, tarif de base, tarif négocié et écart, paiement et échecs, présence, attestation ; statistiques de négociation par catégorie ; filtres et export CSV.
+- **Enseignants** : chaque enseignant ou directeur de laboratoire qui a proposé une manifestation, avec les inscriptions de chacune.
+- **Historique** : toutes les actions horodatées du périmètre — validations N2/N3 (avis, budget alloué, code budgétaire), décisions du comité, inscriptions, paiements réussis ou échoués, présences, attestations.
+- **Évaluation scientifique, Présences, Finances, Objectifs annuels.**
 
-Le cahier des charges ne définit pas d’objectifs chiffrés : c’est un ajout. Ils (`DashboardTarget`) ne sont modifiables que par le Rectorat (autorité budgétaire, N3) et l’administrateur (`PUT /api/dashboard/targets/:year`, vérifié par le serveur, journalisé). Les décisions elles-mêmes (validation N2/N3, décision sur une soumission) restent dans l’espace de la plateforme : le tableau de bord y renvoie.
+Le tableau de bord du président (CO-06 : avancement, notes, relance des évaluateurs en retard) est dans l’espace **Comité** de la plateforme (bouton « Relancer les retardataires », `POST /api/dashboard/committee/:eventId/remind`). Les décisions elles-mêmes restent dans les espaces de la plateforme.
 
 ## Modules
 
@@ -177,13 +177,14 @@ Le cahier des charges ne définit pas d’objectifs chiffrés : c’est un ajout
 - Paiement : aucun numéro de carte stocké (seuls les 4 derniers chiffres simulés), clé d’idempotence contre les doubles débits.
 - Accès sans compte par jeton aléatoire, dont seul le hachage est conservé.
 - Vérification publique des documents : titulaire masqué (« Lina H. »), aucune adresse ni établissement exposés.
-- Journal d’audit des actions sensibles ; en-têtes de sécurité via Helmet.
+- Journal d’audit des actions sensibles ; en-têtes de sécurité via Helmet (API) et, sur le site et le tableau de bord, CSP limitée à l’origine, `X-Frame-Options: DENY`, `nosniff`, HSTS, `Permissions-Policy` (caméra réservée au scan des badges).
+- Dépendances de production auditées : `npm audit --omit=dev` (API) et `pnpm audit --prod` (site, tableau de bord) ne signalent aucune vulnérabilité.
 
 ## Qualité
 
 | Commande | Dossier | Contenu |
 |---|---|---|
-| `npm test` | `backend/` | 82 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
+| `npm test` | `backend/` | 83 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
 | `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/`, `dashboard/` | ESLint (config Next), TypeScript, build de production |
 | `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |

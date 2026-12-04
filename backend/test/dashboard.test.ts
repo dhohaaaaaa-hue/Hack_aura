@@ -16,8 +16,8 @@ describe('Tableau de bord — accès', () => {
     expect((await anon().get('/api/dashboard/overview')).status).toBe(401)
   })
 
-  it('refuse étudiants, auteurs externes et participants', async () => {
-    for (const id of [ACCOUNTS.participant, ACCOUNTS.author, ACCOUNTS.laurent]) {
+  it('réservé à N1, N2, N3 : refuse étudiants, auteurs, évaluateurs, organisateurs, N4, président et ATS', async () => {
+    for (const id of [ACCOUNTS.participant, ACCOUNTS.author, ACCOUNTS.laurent, ACCOUNTS.evaluator, ACCOUNTS.organizer, ACCOUNTS.labDirector, ACCOUNTS.president, ACCOUNTS.ats]) {
       const res = await overview(id)
       expect(res.status, id).toBe(403)
     }
@@ -64,32 +64,6 @@ describe('Tableau de bord — accès', () => {
     expect(res.body.events.every((e: { finalReport: boolean }) => !e.finalReport)).toBe(true)
   })
 
-  it('Directeur de laboratoire : son laboratoire uniquement', async () => {
-    const res = await overview(ACCOUNTS.labDirector)
-    expect(res.status).toBe(200)
-    expect(res.body.scope.level).toBe('laboratory')
-    for (const e of res.body.events) expect(e.laboratory).toMatch(/LRI/)
-  })
-
-  it('Organisatrice : ses propres manifestations', async () => {
-    const res = await overview(ACCOUNTS.organizer)
-    expect(res.status).toBe(200)
-    expect(res.body.scope.level).toBe('organizer')
-    const me = await prisma.user.findUniqueOrThrow({ where: { email: ACCOUNTS.organizer } })
-    const ids = res.body.events.map((e: { id: string }) => e.id)
-    const owned = await prisma.event.count({ where: { id: { in: ids }, organizerId: me.id } })
-    const presided = await prisma.committeeMember.count({ where: { eventId: { in: ids }, userId: me.id, role: 'PRESIDENT' } })
-    expect(owned + presided).toBeGreaterThanOrEqual(ids.length)
-  })
-
-  it('Agent ATS : présences seulement, ni finances ni évaluation', async () => {
-    const res = await overview(ACCOUNTS.ats)
-    expect(res.status).toBe(200)
-    expect(res.body.scope).toMatchObject({ level: 'attendance', financial: false, scientific: false })
-    expect(res.body.kpis.submissions).toBeUndefined()
-    expect(res.body.kpis.finance).toBeUndefined()
-    expect(res.body.charts.submissionsByStatus).toBeUndefined()
-  })
 })
 
 describe('Tableau de bord — gestion des objectifs', () => {
@@ -118,22 +92,20 @@ describe('Tableau de bord — gestion des objectifs', () => {
     expect(noCsrf.status).toBe(403)
   })
 
-  it('le budget cible est masqué pour les rôles sans accès financier', async () => {
-    const d = await login(ACCOUNTS.ats)
+  it('le département (N1) consulte les objectifs sans pouvoir les gérer', async () => {
+    const d = await login(ACCOUNTS.deptHead)
     const t = await d.get('/api/dashboard/targets/2031')
     expect(t.status).toBe(200)
-    expect(t.body.budgetEnvelope).toBeNull()
     expect(t.body.canManage).toBe(false)
   })
 })
 
 describe('Tableau de bord — export CSV', () => {
-  it('exporte le périmètre, neutralise les formules et masque les budgets à l’ATS', async () => {
-    const d = await login(ACCOUNTS.ats)
+  it('exporte le périmètre et neutralise les formules', async () => {
+    const d = await login(ACCOUNTS.deptHead)
     const res = await d.get('/api/dashboard/export.csv')
     expect(res.status).toBe(200)
     expect(res.headers['content-type']).toMatch(/text\/csv/)
-    expect(res.text).not.toMatch(/Budget/)
     const lines = res.text.split('\r\n').slice(1)
     for (const l of lines) expect(l).not.toMatch(/;"[=+@]/)
     expect((await anon().get('/api/dashboard/export.csv')).status).toBe(401)
@@ -195,5 +167,66 @@ describe('Rapport final (PO-04)', () => {
     const pdf = await r.get(`/api/events/${ended[0].id}/final-report`)
     expect(pdf.status).toBe(200)
     expect(pdf.headers['content-type']).toMatch(/pdf/)
+  })
+})
+
+describe('Détail N1 / N2 / N3 : inscriptions, négociations, enseignants, historique', () => {
+  it('le doyen voit chaque inscription de sa faculté, étudiants et tarifs négociés compris', async () => {
+    const d = await login(ACCOUNTS.dean)
+    const res = await d.get('/api/dashboard/registrations')
+    expect(res.status).toBe(200)
+    expect(res.body.total).toBeGreaterThan(0)
+    expect(res.body.negotiation.negotiated).toBeGreaterThan(0)
+    const dean = await prisma.user.findUniqueOrThrow({ where: { email: ACCOUNTS.dean }, include: { roles: true } })
+    const fac = dean.roles.find((r) => r.role === 'DEAN')!.facultyId!
+    const ids = [...new Set(res.body.rows.map((r: { eventId: string }) => r.eventId))] as string[]
+    expect(await prisma.event.count({ where: { id: { in: ids }, facultyId: { not: fac } } })).toBe(0)
+    const students = await d.get('/api/dashboard/registrations?students=1')
+    expect(students.body.rows.length).toBeGreaterThan(0)
+    expect(students.body.rows.every((r: { student: boolean; matricule: string | null }) => r.student && /^\d{12}$/.test(r.matricule ?? ''))).toBe(true)
+    const neg = await d.get('/api/dashboard/registrations?negotiated=1')
+    expect(neg.body.rows.every((r: { priceDelta: number; basePrice: number; negotiatedPrice: number }) => r.priceDelta !== 0 && r.basePrice + r.priceDelta === r.negotiatedPrice)).toBe(true)
+    expect(JSON.stringify(res.body)).not.toMatch(/qrToken|accessTokenHash|cardLast4|password/)
+  })
+
+  it('export CSV des inscriptions, refusé aux organisateurs', async () => {
+    const r = await login(ACCOUNTS.rectorate)
+    const csv = await r.get('/api/dashboard/registrations.csv')
+    expect(csv.status).toBe(200)
+    expect(csv.text).toMatch(/Tarif négocié/)
+    const o = await login(ACCOUNTS.organizer)
+    expect((await o.get('/api/dashboard/registrations')).status).toBe(403)
+    expect((await o.get('/api/dashboard/registrations.csv')).status).toBe(403)
+  })
+
+  it('chaque enseignant avec ses manifestations et leurs inscriptions', async () => {
+    const r = await login(ACCOUNTS.rectorate)
+    const res = await r.get('/api/dashboard/organizers')
+    expect(res.status).toBe(200)
+    const bouzid = res.body.organizers.find((o: { name: string }) => o.name.includes('Bouzid'))
+    expect(bouzid.totals.events).toBeGreaterThan(0)
+    expect(bouzid.events[0]).toHaveProperty('registrations')
+    const n1 = await login(ACCOUNTS.deptHead)
+    const dep = await n1.get('/api/dashboard/organizers')
+    expect(dep.status).toBe(200)
+    expect(dep.body.organizers.flatMap((o: { events: unknown[] }) => o.events).length).toBeLessThanOrEqual(res.body.organizers.flatMap((o: { events: unknown[] }) => o.events).length)
+  })
+
+  it('historique horodaté : validations, inscriptions, paiements, présences, attestations', async () => {
+    const r = await login(ACCOUNTS.rectorate)
+    const res = await r.get('/api/dashboard/history')
+    expect(res.status).toBe(200)
+    const types = new Set(res.body.items.map((i: { type: string }) => i.type))
+    const all = await r.get('/api/dashboard/history?type=validation')
+    expect(all.body.items.every((i: { type: string }) => i.type === 'validation')).toBe(true)
+    expect(all.body.total).toBeGreaterThan(0)
+    for (const t of ['payment', 'attendance', 'certificate', 'registration']) {
+      const x = await r.get(`/api/dashboard/history?type=${t}`)
+      expect(x.body.total, t).toBeGreaterThan(0)
+    }
+    const dates = res.body.items.map((i: { at: string }) => i.at)
+    expect([...dates].sort().reverse()).toEqual(dates)
+    expect(types.size).toBeGreaterThan(0)
+    expect((await anon().get('/api/dashboard/history')).status).toBe(401)
   })
 })

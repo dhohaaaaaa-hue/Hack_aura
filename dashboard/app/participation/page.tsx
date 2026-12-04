@@ -12,7 +12,7 @@ export default function ParticipationPage() {
   const live = data.events.filter((e) => e.status === 'validee')
   return (
     <>
-      <PageHeader title="Inscriptions et présences" description="Inscriptions, paiements en attente, présences contrôlées à l’accueil et attestations." />
+      <PageHeader title="Présences" description="Inscriptions, paiements en attente, présences contrôlées à l’accueil et attestations." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Kpi label="Inscriptions" value={num(r.total)} />
         <Kpi label="Confirmées" value={num(r.confirmed)} />

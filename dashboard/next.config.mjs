@@ -1,3 +1,5 @@
+import { securityHeaders } from './security-headers.mjs'
+
 /** @type {import('next').NextConfig} */
 const backendUrl = (process.env.BACKEND_URL ?? 'http://localhost:4000').replace(/\/$/, '')
 
@@ -11,6 +13,9 @@ const nextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   images: { unoptimized: true },
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }]
+  },
   async rewrites() {
     // Accès direct (port 3001) : /api reste à la racine de l'origine, hors basePath.
     return [{ source: '/api/:path*', destination: `${backendUrl}/api/:path*`, basePath: false }]

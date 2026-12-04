@@ -65,7 +65,7 @@ export const roleDescriptions: Record<Role, string> = {
 }
 
 const overview: NavItem = { label: 'Tableau de bord', href: '/espace', icon: LayoutDashboard }
-/** Tableau de bord de pilotage : application séparée (/dashboard), même session et mêmes données. */
+/** Tableau de bord de pilotage : application séparée (/dashboard), même session et mêmes données — profils N1, N2, N3 et administrateur (CDC § 3). */
 const pilotage: NavItem = { label: 'Pilotage & indicateurs', href: '/dashboard', icon: BarChart3, external: true }
 const general: NavGroup = { title: 'Général', items: [overview, pilotage] }
 const future: NavGroup = {
@@ -78,7 +78,7 @@ const future: NavGroup = {
 
 export const roleNavigation: Record<Role, NavGroup[]> = {
   organisateur: [
-    general,
+    { title: 'Général', items: [overview] },
     {
       title: 'Manifestations',
       items: [
@@ -90,7 +90,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   directeur_labo: [
-    general,
+    { title: 'Général', items: [overview] },
     {
       title: 'Laboratoire',
       items: [
@@ -123,7 +123,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   president_comite: [
-    general,
+    { title: 'Général', items: [overview] },
     {
       title: 'Comité scientifique',
       items: [
@@ -168,7 +168,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   agent_ats: [
-    general,
+    { title: 'Général', items: [overview] },
     {
       title: 'Accueil',
       items: [

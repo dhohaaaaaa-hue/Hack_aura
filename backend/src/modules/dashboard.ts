@@ -1,15 +1,14 @@
 /**
  * Tableau de bord de pilotage (application séparée, servie sous /dashboard).
  *
- * Règles d'accès (CDC Hackathon R6, § 3, matrice RBAC : A2 organisateur, A3 ATS, N1 département,
- * N2 faculté, N3 rectorat, N4 directeur de labo) — toujours calculées par le serveur à partir de la session :
+ * Accès (CDC Hackathon R6, § 3) — réservé aux profils de pilotage N1, N2, N3 (et à l'administrateur),
+ * toujours calculé par le serveur à partir de la session :
  *  - Rectorat (N3) et administrateur : toute l'université ; seuls à GÉRER les objectifs annuels.
- *  - Doyen (N2) : sa faculté.   - Chef de département (N1) : son département, en lecture seule (◎ sur les deux modules).
- *  - Directeur de laboratoire (N4) : son laboratoire.   - Organisateur (A2) : ses manifestations.
- *  - Président du comité : tableau de bord du comité (CO-06) — avancement, notes, décisions, relance des retardataires.
- *  - Agent ATS (A3) : inscrits et présences des manifestations validées (sans budget ni évaluation).
- *  - Étudiants (A1), auteurs, évaluateurs, participants : aucun accès.
- * Rapport final (PO-04) : organisateur, N4, doyen (N2) et Rectorat (N3).
+ *  - Faculté (N2, doyen) : sa faculté.   - Département (N1) : son département, en lecture seule.
+ *  - Les autres profils (organisateur, N4, comité, ATS, auteurs, participants) : 403 ; ils travaillent dans leur espace.
+ * Contenu : indicateurs, inscriptions détaillées (étudiants compris) et tarifs négociés, enseignants organisateurs,
+ * historique complet (validations, décisions, inscriptions, paiements, présences, attestations), rapport final (PO-04).
+ * Tableau de bord du président (CO-06) : routes /dashboard/committee, utilisées par l'espace Comité de la plateforme.
  * Les brouillons ne sont visibles que de leur organisateur, du directeur de leur laboratoire et de l'administrateur.
  */
 import { Router } from 'express'
@@ -22,7 +21,7 @@ import { notify } from '../common/notify.js'
 import { canManageEvent } from '../common/permissions.js'
 import { route } from '../common/http.js'
 import { prisma } from '../common/prisma.js'
-import { categoryLabel, eventTypeLabel } from '../common/serializers.js'
+import { categoryLabel, eventTypeLabel, recommendationUi } from '../common/serializers.js'
 import { contentDisposition } from '../common/storage.js'
 import type { EventStatus, Prisma } from '../generated/prisma/client.js'
 
@@ -69,32 +68,10 @@ export async function dashboardScope(auth: AuthContext): Promise<DashboardScope>
       const deps = await prisma.department.findMany({ where: { id: { in: ids } } })
       return { level: 'department', label: deps.map((d) => d.name).join(', '), role, canManage: false, financial: true, scientific: true, where: { departmentId: { in: ids }, ...NOT_DRAFT } }
     }
-    case 'directeur_labo': {
-      const ids = scopes('LAB_DIRECTOR').map((s) => s.laboratoryId).filter((x): x is string => !!x)
-      if (!ids.length) break
-      const labs = await prisma.laboratory.findMany({ where: { id: { in: ids } } })
-      return { level: 'laboratory', label: labs.map((l) => `${l.name} (${l.acronym})`).join(', '), role, canManage: false, financial: true, scientific: true, where: { OR: [{ laboratoryId: { in: ids } }, { organizerId: auth.user.id }] } }
-    }
-    case 'organisateur':
-    case 'president_comite': {
-      const presided = await prisma.committeeMember.findMany({ where: { userId: auth.user.id, role: 'PRESIDENT' }, select: { eventId: true } })
-      return {
-        level: 'organizer',
-        label: 'Mes manifestations',
-        role,
-        canManage: false,
-        financial: role === 'organisateur',
-        scientific: true,
-        where: { OR: [{ organizerId: auth.user.id }, { id: { in: presided.map((p) => p.eventId) }, status: 'APPROVED' }] },
-      }
-    }
-    case 'agent_ats':
-      if (!auth.roles.has('ATS_AGENT')) break
-      return { level: 'attendance', label: 'Accueil et présences', role, canManage: false, financial: false, scientific: false, where: { status: 'APPROVED' } }
     default:
       break
   }
-  throw forbidden('Le tableau de bord est réservé au personnel chargé du pilotage des manifestations.')
+  throw forbidden('Le tableau de bord est réservé au Département (N1), à la Faculté (N2) et au Rectorat (N3). Les organisateurs, le comité et l’ATS travaillent dans leur espace de la plateforme.')
 }
 
 const query = z.object({
@@ -154,7 +131,7 @@ function eventRow(e: Ev, scope: DashboardScope) {
     faculty: e.faculty.name,
     laboratory: e.laboratory ? `${e.laboratory.name} (${e.laboratory.acronym})` : (e.laboratoryOther ?? ''),
     /** PO-04 : rapport final transmis à N2 et N3 (et à l'organisateur) une fois la manifestation terminée */
-    finalReport: phase === 'terminee' && ['university', 'faculty', 'laboratory', 'organizer'].includes(scope.level) && scope.role !== 'president_comite',
+    finalReport: phase === 'terminee' && ['university', 'faculty'].includes(scope.level),
     registrations: regs.length,
     confirmed: confirmed.length,
     present: present.length,
@@ -496,5 +473,230 @@ route(
     }
     await audit({ actorId: auth.user.id, action: 'committee.remind', entity: 'event', entityId: ev.id, metadata: { late: late.length, reminded: due.length }, ip: req.ip })
     return { late: late.length, reminded: due.length, skipped: late.length - due.length }
+  },
+)
+
+// ───────── Détail pour N1 / N2 / N3 : inscriptions, enseignants, historique ─────────
+
+const scoped = async (auth: AuthContext, q: { year?: number; eventId?: string }) => {
+  const scope = await dashboardScope(auth)
+  const and: Prisma.EventWhereInput[] = [scope.where]
+  if (q.year) and.push({ startDate: { gte: new Date(Date.UTC(q.year, 0, 1)), lt: new Date(Date.UTC(q.year + 1, 0, 1)) } })
+  if (q.eventId) and.push({ id: q.eventId })
+  return { scope, eventWhere: { AND: and } as Prisma.EventWhereInput }
+}
+
+const statusRegLabel = { PENDING_PAYMENT: 'En attente de paiement', CONFIRMED: 'Confirmée', CANCELLED: 'Annulée' } as const
+
+const regQuery = z.object({
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+  eventId: z.string().max(40).optional(),
+  category: z.enum(['PRESENTER', 'LISTENER', 'STUDENT', 'STAFF']).optional(),
+  status: z.enum(['PENDING_PAYMENT', 'CONFIRMED', 'CANCELLED']).optional(),
+  students: z.enum(['1']).optional(),
+  negotiated: z.enum(['1']).optional(),
+  q: z.string().trim().max(80).optional(),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+})
+
+async function registrationRows(auth: AuthContext, q: z.infer<typeof regQuery>, all = false) {
+  const { scope, eventWhere } = await scoped(auth, q)
+  const where: Prisma.RegistrationWhereInput = {
+    event: eventWhere,
+    ...(q.category ? { category: q.category } : {}),
+    ...(q.status ? { status: q.status } : {}),
+    ...(q.students ? { user: { role: 'STUDENT' } } : {}),
+    ...(q.negotiated ? { NOT: { priceDelta: 0 } } : {}),
+    ...(q.q
+      ? { OR: [{ lastName: { contains: q.q, mode: 'insensitive' } }, { firstName: { contains: q.q, mode: 'insensitive' } }, { reference: { contains: q.q, mode: 'insensitive' } }, { institution: { contains: q.q, mode: 'insensitive' } }, { user: { matricule: { contains: q.q } } }] }
+      : {}),
+  }
+  const pageSize = 50
+  const [total, rows, agg] = await Promise.all([
+    prisma.registration.count({ where }),
+    prisma.registration.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: all ? 0 : (q.page - 1) * pageSize,
+      take: all ? 5000 : pageSize,
+      select: {
+        id: true, reference: true, firstName: true, lastName: true, institution: true, category: true, basePrice: true, negotiatedPrice: true, priceDelta: true, amount: true, status: true, createdAt: true,
+        user: { select: { role: true, matricule: true } },
+        event: { select: { id: true, title: true, organizer: { select: { firstName: true, lastName: true, title: true } } } },
+        payment: { select: { paidAt: true, provider: true } },
+        transactions: { select: { status: true } },
+        attendances: { select: { id: true } },
+        documents: { where: { kind: 'CERTIFICATE', revokedAt: null }, select: { id: true } },
+      },
+    }),
+    prisma.registration.findMany({ where: { event: eventWhere, status: { not: 'CANCELLED' } }, select: { category: true, basePrice: true, negotiatedPrice: true, priceDelta: true, user: { select: { role: true } } } }),
+  ])
+  const negotiated = agg.filter((r) => Number(r.priceDelta) !== 0)
+  const byCat = new Map<string, { label: string; count: number; negotiated: number; deltaSum: number; base: number; paid: number }>()
+  for (const r of agg) {
+    const k = categoryLabel[r.category]
+    const c = byCat.get(k) ?? { label: k, count: 0, negotiated: 0, deltaSum: 0, base: 0, paid: 0 }
+    c.count++
+    c.base += Number(r.basePrice)
+    c.paid += Number(r.negotiatedPrice)
+    if (Number(r.priceDelta) !== 0) {
+      c.negotiated++
+      c.deltaSum += Number(r.priceDelta)
+    }
+    byCat.set(k, c)
+  }
+  const deltas = negotiated.map((r) => Number(r.priceDelta))
+  return {
+    scope: { level: scope.level, label: scope.label, role: scope.role, financial: scope.financial },
+    total,
+    page: q.page,
+    pageSize,
+    negotiation: {
+      registrations: agg.length,
+      students: agg.filter((r) => r.user?.role === 'STUDENT').length,
+      negotiated: negotiated.length,
+      rate: pct(negotiated.length, agg.length),
+      discounts: deltas.filter((d) => d < 0).length,
+      increases: deltas.filter((d) => d > 0).length,
+      totalDelta: deltas.reduce((a, b) => a + b, 0),
+      averageDelta: avg(deltas),
+      byCategory: [...byCat.values()].map((c) => ({ label: c.label, count: c.count, negotiated: c.negotiated, totalDelta: c.deltaSum, base: c.base, negotiatedTotal: c.paid })),
+    },
+    rows: rows.map((r) => ({
+      id: r.id,
+      reference: r.reference,
+      name: `${r.firstName} ${r.lastName}`,
+      student: r.user?.role === 'STUDENT',
+      matricule: r.user?.role === 'STUDENT' ? r.user.matricule : null,
+      institution: r.institution,
+      event: r.event.title,
+      eventId: r.event.id,
+      organizer: [r.event.organizer.title, r.event.organizer.firstName, r.event.organizer.lastName].filter(Boolean).join(' '),
+      category: categoryLabel[r.category],
+      basePrice: Number(r.basePrice),
+      negotiatedPrice: Number(r.negotiatedPrice),
+      priceDelta: Number(r.priceDelta),
+      status: statusRegLabel[r.status],
+      paid: !!r.payment,
+      failedPayments: r.transactions.filter((t) => t.status === 'FAILED').length,
+      present: r.attendances.length > 0,
+      certificate: r.documents.length > 0,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  }
+}
+
+route(
+  dashboardRouter,
+  '/dashboard',
+  { method: 'get', path: '/registrations', tags: ['Tableau de bord'], summary: 'Inscriptions détaillées du périmètre (N1, N2, N3) : participant, étudiant/matricule, catégorie, tarif de base et négocié, paiement, présence, attestation', auth: true, query: regQuery },
+  async ({ auth, query: q }) => registrationRows(auth, q),
+)
+
+const csvCell = (v: unknown) => {
+  const s = String(v ?? '')
+  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`
+}
+
+route(
+  dashboardRouter,
+  '/dashboard',
+  { method: 'get', path: '/registrations.csv', tags: ['Tableau de bord'], summary: 'Export CSV des inscriptions du périmètre', auth: true, produces: 'csv', query: regQuery },
+  async ({ auth, query: q, res }) => {
+    const data = await registrationRows(auth, q, true)
+    const head = ['Référence', 'Participant', 'Étudiant', 'Matricule', 'Établissement', 'Manifestation', 'Organisateur', 'Catégorie', 'Tarif de base (DA)', 'Tarif négocié (DA)', 'Écart (DA)', 'Statut', 'Payé', 'Échecs de paiement', 'Présent', 'Attestation', 'Inscrit le']
+    const lines = [head.map(csvCell).join(';'), ...data.rows.map((r) => [r.reference, r.name, r.student ? 'oui' : 'non', r.matricule ?? '', r.institution, r.event, r.organizer, r.category, r.basePrice, r.negotiatedPrice, r.priceDelta, r.status, r.paid ? 'oui' : 'non', r.failedPayments, r.present ? 'oui' : 'non', r.certificate ? 'oui' : 'non', r.createdAt.slice(0, 10)].map(csvCell).join(';'))]
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', contentDisposition('inscriptions.csv'))
+    res.send('\ufeff' + lines.join('\r\n'))
+  },
+)
+
+route(
+  dashboardRouter,
+  '/dashboard',
+  { method: 'get', path: '/organizers', tags: ['Tableau de bord'], summary: 'Enseignants organisateurs du périmètre : manifestations proposées et inscriptions de chacune', auth: true, query },
+  async ({ auth, query: q }) => {
+    const { eventWhere } = await scoped(auth, q)
+    const events = await prisma.event.findMany({
+      where: eventWhere,
+      orderBy: { startDate: 'desc' },
+      select: {
+        id: true, title: true, status: true, startDate: true, type: true,
+        organizer: { select: { id: true, firstName: true, lastName: true, title: true, position: true, laboratory: { select: { acronym: true } } } },
+        registrations: { select: { status: true, priceDelta: true, attendances: { select: { id: true } }, payment: { select: { amount: true } }, user: { select: { role: true } } } },
+      },
+    })
+    const people = new Map<string, { id: string; name: string; position: string; laboratory: string; events: Array<Record<string, unknown>>; totals: { events: number; approved: number; registrations: number; students: number; present: number; negotiated: number; revenue: number } }>()
+    for (const e of events) {
+      const o = e.organizer
+      const p = people.get(o.id) ?? { id: o.id, name: [o.title, o.firstName, o.lastName].filter(Boolean).join(' '), position: o.position ?? '', laboratory: o.laboratory?.acronym ?? '', events: [], totals: { events: 0, approved: 0, registrations: 0, students: 0, present: 0, negotiated: 0, revenue: 0 } }
+      const regs = e.registrations.filter((r) => r.status !== 'CANCELLED')
+      const row = {
+        id: e.id,
+        title: e.title,
+        type: eventTypeLabel[e.type],
+        status: statusKey[e.status],
+        startDate: e.startDate.toISOString().slice(0, 10),
+        registrations: regs.length,
+        students: regs.filter((r) => r.user?.role === 'STUDENT').length,
+        confirmed: regs.filter((r) => r.status === 'CONFIRMED').length,
+        present: regs.filter((r) => r.attendances.length).length,
+        negotiated: regs.filter((r) => Number(r.priceDelta) !== 0).length,
+        revenue: regs.reduce((s, r) => s + Number(r.payment?.amount ?? 0), 0),
+      }
+      p.events.push(row)
+      p.totals.events++
+      if (e.status === 'APPROVED') p.totals.approved++
+      p.totals.registrations += row.registrations
+      p.totals.students += row.students
+      p.totals.present += row.present
+      p.totals.negotiated += row.negotiated
+      p.totals.revenue += row.revenue
+      people.set(o.id, p)
+    }
+    return { organizers: [...people.values()].sort((a, b) => b.totals.events - a.totals.events || a.name.localeCompare(b.name)) }
+  },
+)
+
+const historyQuery = z.object({
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+  eventId: z.string().max(40).optional(),
+  type: z.enum(['validation', 'decision', 'registration', 'payment', 'attendance', 'certificate']).optional(),
+  page: z.coerce.number().int().min(1).max(200).default(1),
+})
+
+const valLabel: Record<string, string> = { CREATE: 'Création du dossier', SUBMIT: 'Dossier soumis', APPROVE: 'Validation', REJECT: 'Refus', REQUEST_CHANGES: 'Corrections demandées', OPINION: 'Avis consultatif' }
+const levelLabel: Record<string, string> = { ORGANIZER: 'Organisateur', N4_LAB: 'Laboratoire (N4)', N1_DEPARTMENT: 'Département (N1)', N2_FACULTY: 'Faculté (N2)', N3_RECTORATE: 'Rectorat (N3)' }
+const who = (u: { title?: string | null; firstName: string; lastName: string } | null | undefined) => (u ? [u.title, u.firstName, u.lastName].filter(Boolean).join(' ') : '')
+
+route(
+  dashboardRouter,
+  '/dashboard',
+  { method: 'get', path: '/history', tags: ['Tableau de bord'], summary: 'Historique horodaté du périmètre : validations N2/N3, décisions sur les soumissions, inscriptions, paiements, présences, attestations', auth: true, query: historyQuery },
+  async ({ auth, query: q }) => {
+    const { eventWhere } = await scoped(auth, q)
+    const LIMIT = 400
+    const want = (t: string) => !q.type || q.type === t
+    const ev = { select: { id: true, title: true } }
+    const [vals, decs, regs, txs, atts, certs] = await Promise.all([
+      want('validation') ? prisma.eventValidation.findMany({ where: { event: eventWhere }, orderBy: { createdAt: 'desc' }, take: LIMIT, include: { event: ev, actor: { select: { title: true, firstName: true, lastName: true } } } }) : [],
+      want('decision') ? prisma.submissionDecision.findMany({ where: { submission: { event: eventWhere } }, orderBy: { createdAt: 'desc' }, take: LIMIT, include: { submission: { select: { number: true, event: ev } }, decidedBy: { select: { title: true, firstName: true, lastName: true } } } }) : [],
+      want('registration') ? prisma.registration.findMany({ where: { event: eventWhere }, orderBy: { createdAt: 'desc' }, take: LIMIT, select: { createdAt: true, reference: true, firstName: true, lastName: true, category: true, basePrice: true, negotiatedPrice: true, priceDelta: true, user: { select: { role: true } }, event: ev } }) : [],
+      want('payment') ? prisma.paymentTransaction.findMany({ where: { registration: { event: eventWhere }, status: { in: ['SUCCEEDED', 'FAILED'] } }, orderBy: { createdAt: 'desc' }, take: LIMIT, select: { createdAt: true, completedAt: true, reference: true, status: true, amount: true, provider: true, failureReason: true, registration: { select: { firstName: true, lastName: true, event: ev } } } }) : [],
+      want('attendance') ? prisma.attendance.findMany({ where: { registration: { event: eventWhere } }, orderBy: { checkedInAt: 'desc' }, take: LIMIT, select: { checkedInAt: true, method: true, registration: { select: { firstName: true, lastName: true, event: ev } }, checkedBy: { select: { title: true, firstName: true, lastName: true } } } }) : [],
+      want('certificate') ? prisma.generatedDocument.findMany({ where: { event: eventWhere, kind: 'CERTIFICATE' }, orderBy: { issuedAt: 'desc' }, take: LIMIT, select: { issuedAt: true, verificationCode: true, revokedAt: true, registration: { select: { firstName: true, lastName: true } }, event: ev } }) : [],
+    ])
+    type Item = { at: string; type: string; event: string; eventId: string; title: string; detail: string; actor: string }
+    const items: Item[] = [
+      ...vals.map((v) => ({ at: v.createdAt.toISOString(), type: 'validation', event: v.event.title, eventId: v.event.id, title: `${valLabel[v.action] ?? v.action} — ${levelLabel[v.level] ?? v.level}`, detail: [v.comment, v.budgetAllocated != null ? `Budget alloué : ${Number(v.budgetAllocated)} DA` : '', v.budgetCode ? `Code budgétaire : ${v.budgetCode}` : ''].filter(Boolean).join(' · '), actor: who(v.actor) })),
+      ...decs.map((d) => ({ at: d.createdAt.toISOString(), type: 'decision', event: d.submission.event.title, eventId: d.submission.event.id, title: `Décision sur ${d.submission.number} : ${recommendationUi[d.decision]}`, detail: '', actor: who(d.decidedBy) })),
+      ...regs.map((r) => ({ at: r.createdAt.toISOString(), type: 'registration', event: r.event.title, eventId: r.event.id, title: `Inscription ${r.reference} — ${r.firstName} ${r.lastName}${r.user?.role === 'STUDENT' ? ' (étudiant)' : ''}`, detail: `${categoryLabel[r.category]} · tarif ${Number(r.negotiatedPrice)} DA${Number(r.priceDelta) ? ` (base ${Number(r.basePrice)} DA, écart ${Number(r.priceDelta) > 0 ? '+' : ''}${Number(r.priceDelta)} DA)` : ''}`, actor: '' })),
+      ...txs.map((t) => ({ at: (t.completedAt ?? t.createdAt).toISOString(), type: 'payment', event: t.registration.event.title, eventId: t.registration.event.id, title: `Paiement ${t.status === 'SUCCEEDED' ? 'réussi' : 'échoué'} — ${t.registration.firstName} ${t.registration.lastName}`, detail: `${Number(t.amount)} DA · ${t.provider} · ${t.reference}${t.failureReason ? ` · ${t.failureReason}` : ''}`, actor: '' })),
+      ...atts.map((a) => ({ at: a.checkedInAt.toISOString(), type: 'attendance', event: a.registration.event.title, eventId: a.registration.event.id, title: `Présence — ${a.registration.firstName} ${a.registration.lastName}`, detail: a.method === 'QR' ? 'Badge scanné' : 'Saisie manuelle', actor: who(a.checkedBy) })),
+      ...certs.map((c) => ({ at: c.issuedAt.toISOString(), type: 'certificate', event: c.event.title, eventId: c.event.id, title: `Attestation délivrée — ${c.registration ? `${c.registration.firstName} ${c.registration.lastName}` : ''}`, detail: `Code ${c.verificationCode}${c.revokedAt ? ' · révoquée' : ''}`, actor: '' })),
+    ].sort((a, b) => b.at.localeCompare(a.at))
+    const pageSize = 50
+    return { total: items.length, page: q.page, pageSize, items: items.slice((q.page - 1) * pageSize, q.page * pageSize) }
   },
 )
