@@ -1,6 +1,6 @@
 # Suivi du développement — Plateforme R6
 
-Dernière mise à jour : 4 décembre 2026 (phase 9). Branche de travail : `r6-platform`.
+Dernière mise à jour : 4 décembre 2026 (phase 10). Branche de travail : `r6-platform`.
 
 Règle de ce fichier : un résultat n’est noté « réussi » que si la commande a réellement été exécutée.
 
@@ -17,6 +17,7 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 7 | Scénario du jury dans le navigateur, Docker Compose + MailHog, README, documentation | Terminé (PR à relire) |
 | 8 | Site public en français, anglais et arabe (RTL) : accueil, agenda, fiche, inscription, paiement, vérification | Terminé |
 | 9 | Évolutions demandées le 4 décembre : comptes en base et connexion par matricule, laboratoire « Autre », tarif négocié, badge unique, attestation après la fin, suppression des notes | Terminé (PR à relire) |
+| 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire, à confronter au PDF du cahier des charges) |
 
 ## Vérifications exécutées (4 décembre 2026)
 
@@ -35,6 +36,18 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | Scénario du jury après la phase 8 | `node e2e/jury-scenario.mjs http://localhost:3000` | 24/24 étapes |
 | Captures FR / EN / AR (bureau et mobile, 5 pages publiques) | Playwright | Aucune erreur JavaScript, aucun débordement horizontal ; mise en page RTL vérifiée |
 | Captures avant/après du frontend | Playwright, 37 pages, 10 profils, bureau et mobile | Aucune erreur JavaScript ; design d’origine conservé |
+
+## Phase 10 — vérifications exécutées (4 décembre 2026)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Tests backend | `cd backend && npm test` | 78/78 réussis (dont `test/dashboard.test.ts` : 13 tests d’accès, de périmètre, de gestion et d’export) |
+| Lint et typage backend | `npm run lint`, `npx tsc --noEmit` | 0 erreur |
+| Lint, typage et build | `pnpm lint`, `pnpm typecheck`, `pnpm build` dans `frontend/` et `dashboard/` | 0 erreur, builds réussis |
+| Scénario du jury dans Chromium | `node e2e/jury-scenario.mjs` | 24/24 étapes |
+| Tableau de bord dans le navigateur | Script Playwright : Rectorat, doyen, chef de département, ATS, étudiant, organisatrice sur mobile | 17/17 contrôles (connexion unique et retour, périmètres, export CSV, objectifs enregistrés par le Rectorat, consultation seule pour le doyen, finances masquées au N1, accès refusé à l’étudiant, pas de débordement mobile, aucune erreur console) |
+
+Les règles appliquées viennent de la matrice RBAC du cahier des charges déjà intégrée au backend (`src/rbac.js` de la version initiale). Le PDF n’ayant pas été transmis, elles restent à confronter au document officiel.
 
 ## Phase 9 — vérifications exécutées (4 décembre 2026)
 

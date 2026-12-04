@@ -1,5 +1,6 @@
 import {
   Award,
+  BarChart3,
   BadgeCheck,
   BedDouble,
   BookOpen,
@@ -26,6 +27,8 @@ export interface NavItem {
   href: string
   icon: LucideIcon
   future?: boolean
+  /** Application distincte (navigation complète, hors routeur du site) */
+  external?: boolean
 }
 
 export interface NavGroup {
@@ -62,6 +65,9 @@ export const roleDescriptions: Record<Role, string> = {
 }
 
 const overview: NavItem = { label: 'Tableau de bord', href: '/espace', icon: LayoutDashboard }
+/** Tableau de bord de pilotage : application séparée (/dashboard), même session et mêmes données. */
+const pilotage: NavItem = { label: 'Pilotage & indicateurs', href: '/dashboard', icon: BarChart3, external: true }
+const general: NavGroup = { title: 'Général', items: [overview, pilotage] }
 const future: NavGroup = {
   title: 'Modules complémentaires',
   items: [
@@ -72,7 +78,7 @@ const future: NavGroup = {
 
 export const roleNavigation: Record<Role, NavGroup[]> = {
   organisateur: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Manifestations',
       items: [
@@ -84,7 +90,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   directeur_labo: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Laboratoire',
       items: [
@@ -96,7 +102,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   doyen: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Validation N2',
       items: [
@@ -106,7 +112,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     },
   ],
   rectorat: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Validation N3',
       items: [
@@ -117,7 +123,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   president_comite: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Comité scientifique',
       items: [
@@ -162,7 +168,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     future,
   ],
   agent_ats: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Accueil',
       items: [
@@ -173,7 +179,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     },
   ],
   chef_departement: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Département',
       items: [
@@ -183,7 +189,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
     },
   ],
   admin: [
-    { title: 'Général', items: [overview] },
+    general,
     {
       title: 'Supervision',
       items: [

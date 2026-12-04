@@ -61,8 +61,10 @@ function SidebarNav({ role, onNavigate }: { role: Role; onNavigate?: () => void 
           <p className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{g.title}</p>
           {g.items.map((item) => {
             const active = item.href === activeHref
+            // Application séparée (/dashboard) : lien HTML classique, chargement complet.
+            const Comp = item.external ? 'a' : Link
             return (
-              <Link
+              <Comp
                 key={item.href}
                 href={item.href}
                 onClick={onNavigate}
@@ -78,7 +80,7 @@ function SidebarNav({ role, onNavigate }: { role: Role; onNavigate?: () => void 
                 {item.future && (
                   <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">Bientôt</span>
                 )}
-              </Link>
+              </Comp>
             )
           })}
         </div>

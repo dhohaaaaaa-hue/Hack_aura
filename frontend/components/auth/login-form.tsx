@@ -72,7 +72,10 @@ export function LoginForm() {
       toast.success(`Bienvenue, ${user.name}`, { description: user.accountRoleLabel ?? roleLabels[user.role] })
       const next = params.get('next')
       // Redirection interne uniquement (pas de redirection ouverte)
-      router.push(next && next.startsWith('/') && !next.startsWith('//') ? next : '/espace')
+      const target = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/espace'
+      // Le tableau de bord est une application distincte (même origine) : chargement complet de la page.
+      if (target === '/dashboard' || target.startsWith('/dashboard/') || target.startsWith('/dashboard?')) window.location.assign(target)
+      else router.push(target)
     } catch (err) {
       setErrors({ form: errorMessage(err, 'Connexion impossible.') })
       setLoading(false)

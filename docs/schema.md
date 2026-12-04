@@ -49,6 +49,7 @@ erDiagram
   StoredFile ||--o{ GeneratedDocument : ""
   User ||--o{ Notification : "e-mail + in-app"
   User ||--o{ AuditLog : ""
+  User ||--o{ DashboardTarget : "objectifs fixés"
 ```
 
 ## Points de conception
@@ -68,4 +69,5 @@ erDiagram
 | Accès sans compte | `Registration.accessTokenHash` (SHA-256 du jeton envoyé par e-mail). |
 | Documents | `GeneratedDocument` (reçu, badge, attestation) avec `verificationCode` public pour le QR code ; révocable. Index unique `(kind, registrationId)` et création idempotente : un seul badge, un seul reçu, une seule attestation par inscription. |
 | Fichiers | `StoredFile` : stockage privé sur disque (volume Docker), servi uniquement après contrôle d’accès. |
+| Tableau de bord | `DashboardTarget` (une ligne par année : manifestations, participants, soumissions, enveloppe budgétaire), modifiable par le Rectorat et l’administrateur uniquement. Les indicateurs ne sont pas stockés : ils sont recalculés à chaque requête depuis les tables métier, dans le périmètre du rôle. |
 | Traçabilité | `AuditLog` pour les actions sensibles ; `Notification` journalise chaque e-mail (statut d’envoi). |

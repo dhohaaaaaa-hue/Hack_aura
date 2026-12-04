@@ -7,7 +7,9 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 # Adresse de l'API vue depuis le serveur Next (réécritures /api et rendu serveur)
 ARG BACKEND_URL=http://backend:4000
-ENV BACKEND_URL=$BACKEND_URL NEXT_TELEMETRY_DISABLED=1
+# Tableau de bord de pilotage (application séparée), relayé sous /dashboard
+ARG DASHBOARD_URL=http://dashboard:3001
+ENV BACKEND_URL=$BACKEND_URL DASHBOARD_URL=$DASHBOARD_URL NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
 FROM node:22-slim

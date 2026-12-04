@@ -5,6 +5,7 @@ Plateforme de gestion des manifestations scientifiques de l’Université Badji 
 | Application | Technologies | Port |
 |---|---|---|
 | `frontend/` | Next.js 16, React 19, TypeScript, Tailwind 4, shadcn/ui, Lucide, Recharts | 3000 |
+| `dashboard/` | Tableau de bord de pilotage : application Next.js 16 séparée (`basePath` `/dashboard`), mêmes API, base et session | 3001 |
 | `backend/` | Node 22, Express 5, Prisma 7, PostgreSQL 16, Zod 4, OpenAPI/Swagger | 4000 |
 | MailHog | Boîte de réception de test (tous les e-mails de la plateforme) | 8025 |
 
@@ -18,6 +19,7 @@ docker compose up --build
 ```
 
 - Plateforme : http://localhost:3000
+- Tableau de bord de pilotage : http://localhost:3000/dashboard
 - API et documentation Swagger : http://localhost:4000/api/docs
 - E-mails envoyés (MailHog) : http://localhost:8025
 
@@ -40,6 +42,11 @@ npm run dev                       # http://localhost:4000
 cd frontend
 pnpm install
 pnpm dev                          # http://localhost:3000 (BACKEND_URL=http://localhost:4000 par défaut)
+
+# Tableau de bord (troisième terminal)
+cd dashboard
+pnpm install
+pnpm dev                          # port 3001, ouvert via http://localhost:3000/dashboard (DASHBOARD_URL=http://localhost:3001 par défaut)
 ```
 
 ## Comptes et connexion
@@ -121,6 +128,26 @@ Le scénario officiel est automatisé deux fois :
 | 21 | Attestation verrouillée avant la fin, puis téléchargée par le participant présent | Fiche de la manifestation / Confirmation |
 | 22 | Vérification publique de l’attestation, sans données privées | `/verification?code=…` |
 
+## Tableau de bord de pilotage (`/dashboard`)
+
+Application séparée du site (dossier `dashboard/`, son propre build et son propre conteneur), mais **connectée à la plateforme** : le site relaie `/dashboard` vers elle sur la même origine, donc elle partage le cookie de session, l’API `/api` et la base PostgreSQL. Il n’y a qu’une connexion : un visiteur non connecté est envoyé sur `/connexion?next=/dashboard`, puis revient au tableau de bord. Le lien « Pilotage & indicateurs » apparaît dans le menu de l’espace pour les rôles concernés.
+
+Tous les indicateurs sont calculés par le serveur (`GET /api/dashboard/overview`) à partir du rôle actif **en base** ; le navigateur n’envoie jamais de rôle ni de périmètre. Le filtre par faculté ne peut que restreindre le périmètre.
+
+| Espace actif | Périmètre | Finances | Soumissions / évaluations | Gérer (objectifs annuels) |
+|---|---|---|---|---|
+| Rectorat (N3) | Toute l’université (hors brouillons) | Oui | Oui | **Oui** |
+| Administrateur | Toute l’université | Oui | Oui | **Oui** |
+| Doyen (N2) | Sa faculté | Oui | Oui | Non |
+| Chef de département (N1) | Son département | Non | Oui | Non |
+| Directeur de laboratoire (N4) | Son laboratoire | Oui | Oui | Non |
+| Organisateur | Ses manifestations | Oui | Oui | Non |
+| Président du comité | Manifestations validées qu’il préside | Non | Oui | Non |
+| Agent ATS | Manifestations validées (accueil et présences) | Non | Non | Non |
+| Étudiant, auteur, évaluateur, participant | Aucun accès (403) | | | |
+
+Pages : vue d’ensemble (indicateurs, manifestations par mois, statut des dossiers, par faculté ou structure, par type, objectifs), manifestations (recherche, filtre, export CSV `GET /api/dashboard/export.csv`), évaluation scientifique, inscriptions et présences, finances, objectifs annuels. Les objectifs (`DashboardTarget`) sont modifiables uniquement par le Rectorat et l’administrateur (`PUT /api/dashboard/targets/:year`, vérifié par le serveur, journalisé) ; les autres rôles les consultent. Les dossiers en attente de décision (N2 pour le doyen, N3 pour le Rectorat) renvoient vers l’espace de validation de la plateforme : le tableau de bord ne valide rien lui-même.
+
 ## Modules
 
 | Module | Contenu |
@@ -152,9 +179,9 @@ Le scénario officiel est automatisé deux fois :
 
 | Commande | Dossier | Contenu |
 |---|---|---|
-| `npm test` | `backend/` | 65 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
+| `npm test` | `backend/` | 78 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
 | `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
-| `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/` | ESLint (config Next), TypeScript, build de production |
+| `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/`, `dashboard/` | ESLint (config Next), TypeScript, build de production |
 | `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |
 
 Les tests backend utilisent la base définie par `TEST_DATABASE_URL` (par défaut `postgresql://r6:r6pass@localhost:5432/r6_test`).
@@ -165,6 +192,7 @@ Les tests backend utilisent la base définie par `TEST_DATABASE_URL` (par défau
 backend/    API Express : src/modules (une route par module fonctionnel), src/common (auth, PDF, stockage, e-mails),
             prisma/ (schéma, migrations, jeu de démonstration), test/
 frontend/   Application Next.js d’origine : app/ (routes), components/, lib/ (store, client API, libellés)
+dashboard/  Tableau de bord de pilotage (Next.js séparé, servi sous /dashboard)
 e2e/        Scénario du jury dans le navigateur
 docs/       Schéma de la base de données
 PROGRESS.md Suivi des phases de développement

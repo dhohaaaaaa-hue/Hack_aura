@@ -153,6 +153,7 @@ model User {
   files               StoredFile[]
   attendanceChecks    Attendance[]
   reservations        AccommodationReservation[]
+  dashboardTargets    DashboardTarget[]
 
   @@index([lastName, firstName])
 }
@@ -846,4 +847,16 @@ model ArchiveDeposit {
   createdAt   DateTime      @default(now())
 
   @@unique([eventId, target])
+}
+
+/// Objectifs annuels du tableau de bord de pilotage (gérés par le Rectorat N3 ou l'administrateur).
+model DashboardTarget {
+  year           Int      @id
+  events         Int      @default(0)
+  participants   Int      @default(0)
+  submissions    Int      @default(0)
+  budgetEnvelope Decimal  @default(0) @db.Decimal(14, 2)
+  updatedById    String?
+  updatedBy      User?    @relation(fields: [updatedById], references: [id])
+  updatedAt      DateTime @updatedAt
 }

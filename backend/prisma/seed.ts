@@ -757,6 +757,11 @@ async function main() {
   ] as const
   for (const [userId, title, body, href] of welcome) await prisma.notification.create({ data: { userId, type: 'seed', title, body, href } })
 
+  // Objectifs annuels du tableau de bord (définis par le Rectorat)
+  const thisYear = new Date().getUTCFullYear()
+  for (const [year, events, participants, submissions, budget] of [[thisYear, 12, 900, 120, 6_000_000], [thisYear + 1, 15, 1200, 160, 7_500_000]] as const)
+    await prisma.dashboardTarget.create({ data: { year, events, participants, submissions, budgetEnvelope: budget, updatedById: rectorate.id } })
+
   void deptHead
   const counts = {
     utilisateurs: await prisma.user.count(),
