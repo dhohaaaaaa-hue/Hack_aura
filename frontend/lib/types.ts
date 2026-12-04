@@ -8,6 +8,8 @@ export type Role =
   | 'auteur'
   | 'participant'
   | 'agent_ats'
+  | 'chef_departement'
+  | 'admin'
 
 export type EventType =
   | 'Conférence internationale'
@@ -32,8 +34,43 @@ export interface Decision {
   date: string
   actor: string
   level: 'Organisateur' | 'Directeur de laboratoire' | 'Doyen (N2)' | 'Rectorat (N3)'
-  action: 'Soumission' | 'Validation' | 'Refus' | 'Demande de correction' | 'Modification'
+  action: 'Soumission' | 'Validation' | 'Refus' | 'Demande de correction' | 'Modification' | 'Création'
   comment?: string
+  timestamp?: string
+  fromStatus?: EventStatus
+  toStatus?: EventStatus
+  budgetAllocated?: number
+  budgetCode?: string
+}
+
+export interface EvaluationCriterion {
+  key: string
+  label: string
+  weight: number
+  maxScore: number
+}
+
+export interface EventCfp {
+  published: boolean
+  isOpen: boolean
+  openAt?: string
+  deadline?: string
+  acceptedFormats: string[]
+  maxFileSizeMb: number
+  instructions: string
+  reviewersPerSubmission: number
+}
+
+export interface EventPermissions {
+  canEdit?: boolean
+  canSubmit?: boolean
+  canValidateN2?: boolean
+  canValidateN3?: boolean
+  canManageCommittee?: boolean
+  canManageSubmissions?: boolean
+  canManageRegistrations?: boolean
+  canDecideSubmissions?: boolean
+  [key: string]: boolean | undefined
 }
 
 export interface ProgramItem {
@@ -79,6 +116,23 @@ export interface ScientificEvent {
   history: Decision[]
   participantsCount: number
   papersCount: number
+  // Champs fournis par l'API
+  titleEn?: string
+  descriptionEn?: string
+  themesEn?: string[]
+  themeOptions?: Array<{ id: string; name: string; nameEn?: string }>
+  laboratoryId?: string
+  facultyId?: string
+  isInternational?: boolean
+  reviewDeadline?: string
+  budgetAllocated?: number
+  budgetCode?: string
+  attachments?: Array<{ id: string; name: string }>
+  committeeMembers?: Array<{ name: string; institution: string; role: 'president' | 'membre'; isExternal: boolean }>
+  cfp?: EventCfp
+  criteria?: EvaluationCriterion[]
+  permissions?: EventPermissions
+  organizerId?: string
 }
 
 export type PaperStatus =
@@ -86,7 +140,9 @@ export type PaperStatus =
   | 'en_evaluation'
   | 'accepte'
   | 'accepte_reserve'
+  | 'revise'
   | 'refuse'
+  | 'retire'
 
 export type Recommendation = 'accepte' | 'accepte_reserve' | 'refuse'
 
@@ -99,11 +155,23 @@ export interface PaperAuthor {
 export interface Review {
   id: string
   reviewerCode: string
-  scores: { pertinence: number; originalite: number; methodologie: number; presentation: number }
+  scores: Record<string, number>
   commentsAuthors: string
   commentsCommittee: string
   recommendation: Recommendation
   submittedAt: string
+  overallScore?: number
+  generalAssessment?: string
+}
+
+export interface AssignmentDetail {
+  id: string
+  label: string
+  evaluatorId: string
+  evaluatorName: string
+  evaluatorInstitution: string
+  method: string
+  status: string
 }
 
 export interface Paper {
@@ -121,6 +189,19 @@ export interface Paper {
   assignedReviewers: string[]
   reviews: Review[]
   finalDecision?: Recommendation
+  // Champs fournis par l'API (selon la vue : auteur, évaluateur ou comité)
+  eventTitle?: string
+  themeId?: string
+  version?: number
+  doi?: string
+  reviewsCompleted?: number
+  decisionComment?: string
+  decidedAt?: string
+  averageScore?: number
+  assignment?: { id: string; label: string; status: string; dueAt?: string }
+  assignmentsDetail?: AssignmentDetail[]
+  decisions?: Array<{ date: string; decision: Recommendation; comment?: string; version: number; by: string }>
+  files?: Array<{ version: number; name: string; uploadedAt?: string; isFinal: boolean }>
 }
 
 export type ParticipantCategory = 'communicant' | 'auditeur' | 'etudiant' | 'personnel'
@@ -141,13 +222,37 @@ export interface Registration {
   qrCode: string
   attended?: boolean
   attendedAt?: string
+  // Champs fournis par l'API
+  reference?: string
+  eventTitle?: string
+  firstName?: string
+  lastName?: string
+  phone?: string
+  badgeNumber?: string
+  transactions?: PaymentTransaction[]
+  attendanceDays?: string[]
+  documents?: { receipt?: string; badge?: string; certificate?: string }
+  /** jeton d'accès d'une inscription sans compte (conservé localement pour le suivi) */
+  accessToken?: string
 }
 
 export interface Payment {
   reference: string
-  method: 'Carte CIB / Edahabia (simulation)' | 'Virement bancaire (simulation)'
+  method: string
   paidAt: string
+  paidAtIso?: string
   amount: number
+}
+
+export interface PaymentTransaction {
+  reference: string
+  provider: 'CIB' | 'EDAHABIA' | 'SATIM'
+  method: string
+  amount: number
+  status: 'pending' | 'succeeded' | 'failed' | 'timeout' | 'expired' | 'cancelled'
+  failureReason?: string
+  createdAt: string
+  completedAt?: string
 }
 
 export interface Notification {
@@ -157,9 +262,15 @@ export interface Notification {
   date: string
   read: boolean
   href?: string
+  createdAt?: string
 }
 
 export interface DemoUser {
+  id?: string
+  roles?: Role[]
+  firstName?: string
+  lastName?: string
+  institution?: string
   name: string
   email: string
   role: Role

@@ -43,6 +43,8 @@ export const roleLabels: Record<Role, string> = {
   auteur: 'Auteur',
   participant: 'Participant',
   agent_ats: 'Agent ATS',
+  chef_departement: 'Chef de département – N1',
+  admin: 'Administrateur',
 }
 
 export const roleDescriptions: Record<Role, string> = {
@@ -55,14 +57,16 @@ export const roleDescriptions: Record<Role, string> = {
   auteur: 'Soumettre et suivre ses communications',
   participant: 'S’inscrire, payer, obtenir badge et attestation',
   agent_ats: 'Accueil et contrôle de présence',
+  chef_departement: 'Suivre les manifestations du département (N1)',
+  admin: 'Superviser la plateforme et le journal d’audit',
 }
 
 const overview: NavItem = { label: 'Tableau de bord', href: '/espace', icon: LayoutDashboard }
 const future: NavGroup = {
-  title: 'Modules futurs',
+  title: 'Modules complémentaires',
   items: [
-    { label: 'Hébergement', href: '/espace/hebergement', icon: BedDouble, future: true },
-    { label: 'Actes & archives', href: '/espace/archives', icon: Library, future: true },
+    { label: 'Hébergement', href: '/espace/hebergement', icon: BedDouble },
+    { label: 'Actes & archives', href: '/espace/archives', icon: Library },
   ],
 }
 
@@ -166,6 +170,28 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
         { label: 'Vérifier une attestation', href: '/verification', icon: BadgeCheck },
       ],
     },
+  ],
+  chef_departement: [
+    { title: 'Général', items: [overview] },
+    {
+      title: 'Département',
+      items: [
+        { label: 'Manifestations du département', href: '/espace/manifestations', icon: CalendarRange },
+        { label: 'Avis à émettre', href: '/espace/validations', icon: ClipboardCheck },
+      ],
+    },
+  ],
+  admin: [
+    { title: 'Général', items: [overview] },
+    {
+      title: 'Supervision',
+      items: [
+        { label: 'Toutes les manifestations', href: '/espace/manifestations', icon: CalendarRange },
+        { label: 'Inscriptions', href: '/espace/participants', icon: Users },
+        { label: 'Contrôle de présence', href: '/espace/presence', icon: ScanLine },
+      ],
+    },
+    future,
   ],
 }
 

@@ -24,9 +24,9 @@ export function ParticipantBadge({ registration, event }: { registration: Regist
           {categoryLabels[registration.category]}
         </span>
         <div className="rounded-xl border bg-background p-3">
-          <QRCodeSVG value={registration.qrCode} size={132} fgColor="#14213d" level="M" title={`Code QR ${registration.qrCode}`} />
+          <QRCodeSVG value={`R6B:${registration.qrCode}`} size={132} fgColor="#14213d" level="M" title={`Badge ${registration.badgeNumber ?? ''}`} />
         </div>
-        <p className="font-mono text-[11px] text-muted-foreground">{registration.qrCode}</p>
+        <p className="font-mono text-[11px] text-muted-foreground">{registration.badgeNumber ?? registration.reference}</p>
         <p className="text-[11px] text-muted-foreground">{formatDateRange(event.startDate, event.endDate)}</p>
       </div>
     </article>
@@ -64,7 +64,7 @@ export function Certificate({ registration, event, code }: { registration: Regis
               <span className="text-muted-foreground">{event.responsible}</span>
             </div>
             <div className="flex flex-col items-center gap-1">
-              <QRCodeSVG value={`https://manifestations.univ-annaba.dz/verification?code=${code}`} size={56} fgColor="#14213d" title="QR de vérification" />
+              <QRCodeSVG value={`${typeof window !== 'undefined' ? window.location.origin : ''}/verification?code=${code}`} size={56} fgColor="#14213d" title="QR de vérification" />
               <span className="font-mono text-[9px] text-muted-foreground md:text-[10px]">{code}</span>
             </div>
             <div className="flex flex-col items-center gap-1">
@@ -94,7 +94,7 @@ export function Receipt({ registration, event }: { registration: Registration; e
         <div><dt className="text-xs text-muted-foreground">Participant</dt><dd className="font-medium">{registration.participantName}</dd></div>
         <div><dt className="text-xs text-muted-foreground">E-mail</dt><dd className="font-medium">{registration.email}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Établissement</dt><dd className="font-medium">{registration.institution}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">N° d’inscription</dt><dd className="font-mono font-medium">{registration.id.toUpperCase()}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">N° d’inscription</dt><dd className="font-mono font-medium">{registration.reference ?? registration.id}</dd></div>
         <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Manifestation</dt><dd className="font-medium">{event.title}</dd></div>
       </dl>
       <table className="w-full text-sm">
@@ -106,7 +106,8 @@ export function Receipt({ registration, event }: { registration: Registration; e
       </table>
       <footer className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
         <p>Mode de paiement : {p?.method ?? '—'} · Date : {p ? formatDate(p.paidAt) : '—'}</p>
-        <p>Document généré en mode démonstration – sans valeur comptable.</p>
+        {registration.documents?.receipt && <p>Code de vérification : <span className="font-mono">{registration.documents.receipt}</span> (page « Vérifier un document »).</p>}
+        <p>Paiement effectué via une passerelle simulée – document de démonstration sans valeur comptable.</p>
       </footer>
     </article>
   )

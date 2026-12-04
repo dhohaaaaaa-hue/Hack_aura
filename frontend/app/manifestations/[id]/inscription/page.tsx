@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Suspense } from 'react'
 import { RegistrationFlow } from '@/components/registration/registration-flow'
 import { PublicShell } from '@/components/site/public-shell'
 
@@ -9,7 +10,9 @@ export default async function RegistrationPage({ params }: { params: Promise<{ i
   return (
     <PublicShell>
       <div className="mx-auto max-w-6xl px-4 py-10 md:px-6">
-        <RegistrationFlow id={id} />
+        <Suspense>
+          <RegistrationFlow id={id} />
+        </Suspense>
       </div>
     </PublicShell>
   )

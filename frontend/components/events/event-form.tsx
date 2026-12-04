@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, FileUp, Paperclip, Save, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, FileUp, Loader2, Paperclip, Save, Send, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { SimpleSelect } from '@/components/shared/simple-select'
 import { Stepper } from '@/components/shared/stepper'
@@ -11,10 +11,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { formatDate, formatDZD } from '@/lib/labels'
-import { laboratories } from '@/lib/mock-data'
+import { apiFetch, errorMessage } from '@/lib/api'
+import { categoryLabels, formatDate, formatDZD } from '@/lib/labels'
 import { useApp } from '@/lib/store'
-import type { EventType, ScientificEvent } from '@/lib/types'
+import type { EventType, Laboratory, ParticipantCategory, ScientificEvent } from '@/lib/types'
+import { useApi } from '@/lib/use-api'
+
+type Referential = { laboratories: Array<Laboratory & { id: string; facultyId: string }> }
+const feeCategories: ParticipantCategory[] = ['communicant', 'auditeur', 'etudiant', 'personnel']
 
 const types: EventType[] = ['Conférence internationale', 'Conférence nationale', 'Séminaire', 'Workshop', 'Journée d’étude', 'Symposium', 'Compétition scientifique']
 const steps = ['Informations générales', 'Organisation', 'Budget & documents', 'Récapitulatif']
@@ -33,6 +37,8 @@ type FormState = {
   submissionDeadline: string
   budget: string
   documents: string[]
+  files: File[]
+  fees: Record<ParticipantCategory, string>
 }
 
 function fromEvent(e?: ScientificEvent): FormState {
@@ -42,7 +48,7 @@ function fromEvent(e?: ScientificEvent): FormState {
     description: e?.description ?? '',
     objectives: e?.objectives.join('\n') ?? '',
     themes: e?.themes ?? [],
-    laboratory: e?.laboratory ?? '',
+    laboratory: e?.laboratoryId ?? '',
     responsible: e?.responsible ?? '',
     startDate: e?.startDate ?? '',
     endDate: e?.endDate ?? '',
@@ -50,6 +56,10 @@ function fromEvent(e?: ScientificEvent): FormState {
     submissionDeadline: e?.submissionDeadline ?? '',
     budget: e ? String(e.budget) : '',
     documents: e?.documents ?? [],
+    files: [],
+    fees: Object.fromEntries(
+      feeCategories.map((c) => [c, String(e?.fees?.[c] ?? { communicant: 8000, auditeur: 4000, etudiant: 2000, personnel: 3000 }[c])]),
+    ) as Record<ParticipantCategory, string>,
   }
 }
 
@@ -75,6 +85,7 @@ function validate(step: number, f: FormState) {
   }
   if (step === 2) {
     if (!f.budget || Number(f.budget) <= 0) err.budget = 'Indiquez un budget prévisionnel positif.'
+    if (feeCategories.some((c) => f.fees[c] === '' || Number(f.fees[c]) < 0)) err.fees = 'Indiquez des frais positifs ou nuls pour chaque catégorie.'
   }
   return err
 }
@@ -92,10 +103,13 @@ function Field({ id, label, error, hint, children }: { id: string; label: string
 export function EventForm({ initial }: { initial?: ScientificEvent }) {
   const router = useRouter()
   const { saveEvent, user } = useApp()
+  const { data: referential } = useApi<Referential>('/referential')
+  const laboratories = referential?.laboratories ?? []
+  const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(0)
   const [form, setForm] = useState<FormState>(() => {
     const f = fromEvent(initial)
-    if (!initial && user?.role === 'organisateur') f.responsible = user.name
+    if (!initial && (user?.role === 'organisateur' || user?.role === 'directeur_labo')) f.responsible = user.name
     return f
   })
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({})
@@ -112,6 +126,9 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
     setStep((s) => Math.min(s + 1, steps.length - 1))
   }
 
+  const lab = laboratories.find((l) => l.id === form.laboratory)
+  const labLabel = lab ? `${lab.name} (${lab.acronym})` : (initial?.laboratory ?? '')
+
   function build(): ScientificEvent {
     const base = initial
     return {
@@ -122,8 +139,10 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
       description: form.description.trim(),
       objectives: form.objectives.split('\n').map((s) => s.trim()).filter(Boolean),
       themes: form.themes,
-      laboratory: form.laboratory,
-      faculty: base?.faculty ?? 'Faculté des Sciences de l’Ingéniorat',
+      laboratory: labLabel,
+      laboratoryId: form.laboratory || undefined,
+      facultyId: lab?.facultyId ?? base?.facultyId,
+      faculty: lab?.faculty ?? base?.faculty ?? '',
       responsible: form.responsible,
       startDate: form.startDate,
       endDate: form.endDate,
@@ -138,14 +157,19 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
       program: base?.program ?? [],
       speakers: base?.speakers ?? [],
       contactEmail: base?.contactEmail ?? user?.email ?? 'contact@univ-annaba.dz',
-      fees: base?.fees ?? { communicant: 8000, auditeur: 4000, etudiant: 2000, personnel: 3000 },
+      fees: Object.fromEntries(feeCategories.map((c) => [c, Number(form.fees[c]) || 0])) as Record<ParticipantCategory, number>,
+      notificationDate: base?.notificationDate,
+      registrationDeadline: base?.registrationDeadline,
+      titleEn: base?.titleEn,
+      descriptionEn: base?.descriptionEn,
+      isInternational: base?.isInternational,
       history: base?.history ?? [],
       participantsCount: base?.participantsCount ?? 0,
       papersCount: base?.papersCount ?? 0,
     }
   }
 
-  function save(submit: boolean) {
+  async function save(submit: boolean) {
     for (let s = 0; s < 3; s++) {
       const e = validate(s, form)
       if (Object.keys(e).length && submit) {
@@ -160,11 +184,24 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
       setStep(0)
       return
     }
-    const saved = saveEvent(build(), submit)
-    toast.success(submit ? 'Proposition transmise au Décanat' : 'Brouillon enregistré', {
-      description: submit ? 'Statut : En attente de validation N2.' : 'Vous pourrez le compléter plus tard.',
-    })
-    router.push(`/espace/manifestations/${saved.id}`)
+    setBusy(true)
+    try {
+      const saved = await saveEvent(build(), submit)
+      if (form.files.length) {
+        const data = new FormData()
+        for (const f of form.files) data.append('files', f)
+        await apiFetch(`/events/${saved.id}/documents`, { body: data }).catch((err) =>
+          toast.error('Documents non joints', { description: errorMessage(err) }),
+        )
+      }
+      toast.success(submit ? 'Proposition transmise au Décanat' : 'Brouillon enregistré', {
+        description: submit ? 'Statut : En attente de validation N2.' : 'Vous pourrez le compléter plus tard.',
+      })
+      router.push(`/espace/manifestations/${saved.id}`)
+    } catch (err) {
+      toast.error('Enregistrement impossible', { description: errorMessage(err) })
+      setBusy(false)
+    }
   }
 
   return (
@@ -206,7 +243,7 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                 value={form.laboratory}
                 onChange={set('laboratory')}
                 invalid={!!errors.laboratory}
-                options={laboratories.map((l) => ({ value: `${l.name} (${l.acronym})`, label: `${l.acronym} – ${l.name}` }))}
+                options={laboratories.map((l) => ({ value: l.id, label: `${l.acronym} – ${l.name}` }))}
               />
             </Field>
             <Field id="responsible" label="Responsable de la manifestation" error={errors.responsible}>
@@ -233,6 +270,29 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
               <Input id="budget" type="number" min={0} inputMode="numeric" value={form.budget} onChange={(e) => set('budget')(e.target.value)} aria-invalid={!!errors.budget} className="h-10" />
             </Field>
             <div className="md:col-span-2">
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-2 text-sm font-medium">Frais d’inscription par catégorie (DA)</legend>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {feeCategories.map((c) => (
+                    <div key={c} className="flex flex-col gap-1.5">
+                      <Label htmlFor={`fee-${c}`} className="text-xs text-muted-foreground">{categoryLabels[c]}</Label>
+                      <Input
+                        id={`fee-${c}`}
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={form.fees[c]}
+                        onChange={(e) => set('fees')({ ...form.fees, [c]: e.target.value })}
+                        aria-invalid={!!errors.fees}
+                        className="h-10"
+                      />
+                    </div>
+                  ))}
+                </div>
+                {errors.fees ? <p className="text-xs text-destructive">{errors.fees}</p> : <p className="text-xs text-muted-foreground">0 DA = inscription gratuite (confirmée immédiatement).</p>}
+              </fieldset>
+            </div>
+            <div className="md:col-span-2">
               <Field id="documents" label="Documents justificatifs" hint="Fiche technique, budget détaillé, lettres d’engagement (PDF, DOCX, XLSX).">
                 <label
                   htmlFor="documents"
@@ -248,20 +308,29 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                     accept=".pdf,.doc,.docx,.xls,.xlsx"
                     className="sr-only"
                     onChange={(e) => {
-                      const names = Array.from(e.target.files ?? []).map((f) => f.name)
-                      set('documents')(Array.from(new Set([...form.documents, ...names])))
+                      const picked = Array.from(e.target.files ?? []).filter((f) => !form.files.some((x) => x.name === f.name))
+                      const tooBig = picked.find((f) => f.size > 10 * 1024 * 1024)
+                      if (tooBig) toast.error(`${tooBig.name} dépasse 10 Mo.`)
+                      setForm((f) => ({ ...f, files: [...f.files, ...picked.filter((x) => x.size <= 10 * 1024 * 1024)] }))
                       e.target.value = ''
                     }}
                   />
                 </label>
               </Field>
-              {form.documents.length > 0 && (
+              {(form.documents.length > 0 || form.files.length > 0) && (
                 <ul className="mt-3 flex flex-col divide-y rounded-lg border">
                   {form.documents.map((d) => (
-                    <li key={d} className="flex items-center gap-3 px-3 py-2 text-sm">
+                    <li key={`saved-${d}`} className="flex items-center gap-3 px-3 py-2 text-sm">
                       <Paperclip className="size-4 text-muted-foreground" aria-hidden />
                       <span className="flex-1 truncate">{d}</span>
-                      <button type="button" onClick={() => set('documents')(form.documents.filter((x) => x !== d))} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={`Retirer ${d}`}>
+                      <span className="text-xs text-muted-foreground">déjà joint</span>
+                    </li>
+                  ))}
+                  {form.files.map((f) => (
+                    <li key={f.name} className="flex items-center gap-3 px-3 py-2 text-sm">
+                      <Paperclip className="size-4 text-muted-foreground" aria-hidden />
+                      <span className="flex-1 truncate">{f.name}</span>
+                      <button type="button" onClick={() => setForm((x) => ({ ...x, files: x.files.filter((y) => y !== f) }))} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={`Retirer ${f.name}`}>
                         <X className="size-3.5" />
                       </button>
                     </li>
@@ -277,14 +346,15 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
             {[
               ['Titre', form.title],
               ['Type', form.type],
-              ['Laboratoire', form.laboratory],
+              ['Laboratoire', labLabel],
               ['Responsable', form.responsible],
               ['Dates', form.startDate && form.endDate ? `${formatDate(form.startDate)} → ${formatDate(form.endDate)}` : '—'],
               ['Lieu', form.location],
               ['Date limite de soumission', form.submissionDeadline ? formatDate(form.submissionDeadline) : '—'],
               ['Budget prévisionnel', form.budget ? formatDZD(Number(form.budget)) : '—'],
               ['Thématiques', form.themes.join(', ') || '—'],
-              ['Documents', form.documents.length ? `${form.documents.length} fichier(s)` : 'Aucun'],
+              ['Frais (communicant / auditeur / étudiant / personnel)', feeCategories.map((c) => formatDZD(Number(form.fees[c]) || 0)).join(' · ')],
+              ['Documents', form.documents.length + form.files.length ? `${form.documents.length + form.files.length} fichier(s)` : 'Aucun'],
             ].map(([k, v]) => (
               <div key={k} className="flex flex-col gap-1 border-b pb-3">
                 <dt className="text-xs font-medium text-muted-foreground">{k}</dt>
@@ -305,7 +375,7 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
             <ArrowLeft aria-hidden />
             Précédent
           </Button>
-          <Button variant="outline" className="h-10 px-4" onClick={() => save(false)}>
+          <Button variant="outline" className="h-10 px-4" disabled={busy} onClick={() => save(false)}>
             <Save aria-hidden />
             Enregistrer le brouillon
           </Button>
@@ -316,8 +386,8 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
             <ArrowRight aria-hidden />
           </Button>
         ) : (
-          <Button className="h-10 px-4" onClick={() => save(true)}>
-            <Send aria-hidden />
+          <Button className="h-10 px-4" disabled={busy} onClick={() => save(true)}>
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
             Soumettre pour validation
           </Button>
         )}

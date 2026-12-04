@@ -85,6 +85,7 @@ export const recommendationFromUi: Record<string, Recommendation> = {
 
 const levelUi: Record<ValidationLevel, string> = {
   ORGANIZER: 'Organisateur',
+  N1_DEPARTMENT: 'Chef de département (N1)',
   N4_LAB: 'Directeur de laboratoire',
   N2_FACULTY: 'Doyen (N2)',
   N3_RECTORATE: 'Rectorat (N3)',
@@ -96,6 +97,7 @@ const actionUi: Record<ValidationAction, string> = {
   APPROVE: 'Validation',
   REJECT: 'Refus',
   REQUEST_CHANGES: 'Demande de correction',
+  OPINION: 'Avis',
 }
 
 export function registrationStatusUi(status: RegistrationStatus, paid: boolean) {

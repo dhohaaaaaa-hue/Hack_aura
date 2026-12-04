@@ -113,11 +113,11 @@ export function SectionCard({
   )
 }
 
-export function DemoNotice({ children }: { children: React.ReactNode }) {
+export function DemoNotice({ children, label = 'Démo' }: { children: React.ReactNode; label?: string }) {
   return (
     <p className="flex items-start gap-2 rounded-lg border border-navy/10 bg-navy/5 px-3 py-2 text-xs leading-relaxed text-navy">
       <span className="mt-0.5 rounded bg-navy px-1.5 py-px text-[10px] font-bold tracking-wide text-navy-foreground uppercase">
-        Démo
+        {label}
       </span>
       <span>{children}</span>
     </p>

@@ -298,6 +298,7 @@ model EventFee {
 
 enum ValidationLevel {
   ORGANIZER
+  N1_DEPARTMENT
   N4_LAB
   N2_FACULTY
   N3_RECTORATE
@@ -310,6 +311,7 @@ enum ValidationAction {
   APPROVE
   REJECT
   REQUEST_CHANGES
+  OPINION
 }
 
 model EventValidation {

@@ -11,26 +11,32 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { demoUsers } from '@/lib/mock-data'
-import { allRoles, roleLabels } from '@/lib/roles'
+import { errorMessage } from '@/lib/api'
+import { DEMO_PASSWORD, demoAccounts } from '@/lib/demo-accounts'
+import { roleLabels } from '@/lib/roles'
 import { useApp } from '@/lib/store'
-import type { Role } from '@/lib/types'
 
 export function LoginForm() {
   const router = useRouter()
   const params = useSearchParams()
   const { login } = useApp()
-  const requested = params.get('role') as Role | null
-  const [role, setRole] = useState<Role>(requested && allRoles.includes(requested) ? requested : 'organisateur')
-  const [email, setEmail] = useState(demoUsers[role].email)
-  const [password, setPassword] = useState('demo2026')
+  const requested = params.get('role')
+  const initial = Math.max(0, demoAccounts.findIndex((a) => a.role === requested))
+  const [account, setAccount] = useState(requested ? String(initial) : '')
+  const [email, setEmail] = useState(requested ? demoAccounts[initial].email : '')
+  const [password, setPassword] = useState(requested ? DEMO_PASSWORD : '')
   const [show, setShow] = useState(false)
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
+  const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({})
   const [loading, setLoading] = useState(false)
 
-  function onRoleChange(r: string) {
-    setRole(r as Role)
-    setEmail(demoUsers[r as Role].email)
+  function onAccountChange(v: string) {
+    setAccount(v)
+    const a = demoAccounts[Number(v)]
+    if (a) {
+      setEmail(a.email)
+      setPassword(DEMO_PASSWORD)
+      setErrors({})
+    }
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -41,21 +47,28 @@ export function LoginForm() {
     setErrors(next)
     if (Object.keys(next).length) return
     setLoading(true)
-    await new Promise((r) => setTimeout(r, 600))
-    login(role)
-    toast.success(`Bienvenue, ${demoUsers[role].name}`, { description: roleLabels[role] })
-    router.push(params.get('next') || '/espace')
+    try {
+      const user = await login(email.trim(), password)
+      toast.success(`Bienvenue, ${user.name}`, { description: roleLabels[user.role] })
+      const next = params.get('next')
+      // Redirection interne uniquement (pas de redirection ouverte)
+      router.push(next && next.startsWith('/') && !next.startsWith('//') ? next : '/espace')
+    } catch (err) {
+      setErrors({ form: errorMessage(err, 'Connexion impossible.') })
+      setLoading(false)
+    }
   }
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <Label htmlFor="role">Profil de démonstration</Label>
+        <Label htmlFor="role">Compte de démonstration</Label>
         <SimpleSelect
           id="role"
-          value={role}
-          onChange={onRoleChange}
-          options={allRoles.map((r) => ({ value: r, label: roleLabels[r] }))}
+          value={account}
+          onChange={onAccountChange}
+          placeholder="Pré-remplir avec un compte de démonstration"
+          options={demoAccounts.map((a, i) => ({ value: String(i), label: `${a.label} — ${a.name}` }))}
         />
       </div>
       <div className="flex flex-col gap-2">
@@ -101,6 +114,11 @@ export function LoginForm() {
         </div>
         {errors.password && <p id="password-error" className="text-xs text-destructive">{errors.password}</p>}
       </div>
+      {errors.form && (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {errors.form}
+        </p>
+      )}
       <label className="flex items-center gap-2 text-sm text-muted-foreground">
         <Checkbox defaultChecked />
         Se souvenir de moi
@@ -110,7 +128,8 @@ export function LoginForm() {
         {loading ? 'Connexion…' : 'Se connecter'}
       </Button>
       <DemoNotice>
-        Choisissez un profil pour explorer l’espace correspondant. Aucune authentification réelle n’est effectuée.
+        Les comptes de démonstration utilisent le mot de passe <strong>{DEMO_PASSWORD}</strong>. Vos rôles (auteur, évaluateur…) sont
+        attribués par le serveur selon les manifestations auxquelles vous participez.
       </DemoNotice>
       <p className="text-center text-sm text-muted-foreground">
         Pas encore de compte&nbsp;?{' '}

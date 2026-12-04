@@ -11,23 +11,19 @@ import {
   Users,
   Wrench,
 } from 'lucide-react'
-import { announcements, laboratories, platformStats } from '@/lib/mock-data'
 import { formatDate } from '@/lib/labels'
+import { SectionHeading } from '@/components/home/section-heading'
+import { serverFetch } from '@/lib/server-api'
+import type { Announcement, Laboratory } from '@/lib/types'
 
-function SectionHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description?: string; action?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-      <div className="flex max-w-2xl flex-col gap-2">
-        <p className="text-sm font-semibold text-brand-red">{eyebrow}</p>
-        <h2 className="text-3xl font-bold text-balance text-foreground md:text-4xl">{title}</h2>
-        {description && <p className="leading-relaxed text-pretty text-muted-foreground">{description}</p>}
-      </div>
-      {action}
-    </div>
-  )
-}
 
-export function StatsBand() {
+export async function StatsBand() {
+  const platformStats = (await serverFetch<{ manifestations: number; participants: number; communications: number; laboratoires: number }>('/public/stats')) ?? {
+    manifestations: 0,
+    participants: 0,
+    communications: 0,
+    laboratoires: 0,
+  }
   const stats = [
     { label: 'Manifestations organisées', value: platformStats.manifestations },
     { label: 'Participants accueillis', value: platformStats.participants },
@@ -51,15 +47,16 @@ export function StatsBand() {
 }
 
 const categories = [
-  { icon: Presentation, title: 'Conférences', text: 'Rencontres nationales et internationales avec actes et comités de lecture.', count: 38 },
-  { icon: Mic2, title: 'Séminaires', text: 'Échanges thématiques autour des axes de recherche des laboratoires.', count: 27 },
-  { icon: Wrench, title: 'Workshops', text: 'Ateliers pratiques et formations méthodologiques encadrées.', count: 21 },
-  { icon: BookOpenCheck, title: 'Journées d’étude', text: 'Présentation des travaux de doctorants et projets PRFU.', count: 24 },
-  { icon: GraduationCap, title: 'Symposiums', text: 'Rencontres disciplinaires de haut niveau à l’échelle maghrébine.', count: 9 },
-  { icon: Trophy, title: 'Compétitions scientifiques', text: 'Hackathons, olympiades et concours d’innovation étudiante.', count: 9 },
+  { icon: Presentation, title: 'Conférences', text: 'Rencontres nationales et internationales avec actes et comités de lecture.', types: ['INTERNATIONAL_CONFERENCE', 'NATIONAL_CONFERENCE'] },
+  { icon: Mic2, title: 'Séminaires', text: 'Échanges thématiques autour des axes de recherche des laboratoires.', types: ['SEMINAR'] },
+  { icon: Wrench, title: 'Workshops', text: 'Ateliers pratiques et formations méthodologiques encadrées.', types: ['WORKSHOP'] },
+  { icon: BookOpenCheck, title: 'Journées d’étude', text: 'Présentation des travaux de doctorants et projets PRFU.', types: ['STUDY_DAY'] },
+  { icon: GraduationCap, title: 'Symposiums', text: 'Rencontres disciplinaires de haut niveau à l’échelle maghrébine.', types: ['SYMPOSIUM'] },
+  { icon: Trophy, title: 'Compétitions scientifiques', text: 'Hackathons, olympiades et concours d’innovation étudiante.', types: ['COMPETITION'] },
 ]
 
-export function Categories() {
+export async function Categories() {
+  const byType = (await serverFetch<{ byType?: Record<string, number> }>('/public/stats'))?.byType ?? {}
   return (
     <section className="mx-auto flex max-w-7xl flex-col gap-10 px-4 py-20 md:px-6">
       <SectionHeading
@@ -68,13 +65,13 @@ export function Categories() {
         description="Chaque type de manifestation dispose de son propre parcours de validation et de ses outils dédiés."
       />
       <ul className="grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-2 lg:grid-cols-3">
-        {categories.map((c) => (
+        {categories.map((c) => ({ ...c, count: c.types.reduce((n, t) => n + (byType[t] ?? 0), 0) })).map((c) => (
           <li key={c.title} className="flex flex-col gap-4 bg-card p-6 transition-colors hover:bg-surface">
             <div className="flex items-center justify-between">
               <span className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <c.icon className="size-5" aria-hidden />
               </span>
-              <span className="text-sm text-muted-foreground tabular-nums">{c.count} réalisées</span>
+              <span className="text-sm text-muted-foreground tabular-nums">{c.count} {c.count > 1 ? 'publiées' : 'publiée'}</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <h3 className="font-semibold text-foreground">{c.title}</h3>
@@ -118,7 +115,8 @@ export function HowItWorks() {
   )
 }
 
-export function Laboratories() {
+export async function Laboratories() {
+  const laboratories = (await serverFetch<{ laboratories: Laboratory[] }>('/referential', 300))?.laboratories ?? []
   return (
     <section id="laboratoires" className="mx-auto flex max-w-7xl scroll-mt-28 flex-col gap-10 px-4 py-20 md:px-6">
       <SectionHeading
@@ -155,11 +153,13 @@ export function Laboratories() {
   )
 }
 
-export function Announcements() {
+export async function Announcements() {
+  const announcements = (await serverFetch<Array<Announcement & { href?: string }>>('/public/announcements')) ?? []
   return (
     <section className="border-t bg-surface">
       <div className="mx-auto flex max-w-7xl flex-col gap-10 px-4 py-20 md:px-6">
         <SectionHeading eyebrow="Actualités" title="Dernières annonces" />
+        {announcements.length === 0 && <p className="text-sm text-muted-foreground">Aucune annonce pour le moment.</p>}
         <ul className="grid gap-4 md:grid-cols-2">
           {announcements.map((a) => (
             <li key={a.id} className="flex flex-col gap-3 rounded-xl border bg-card p-6 shadow-xs">
@@ -169,7 +169,9 @@ export function Announcements() {
                   {formatDate(a.date)}
                 </time>
               </div>
-              <h3 className="font-semibold text-balance text-foreground">{a.title}</h3>
+              <h3 className="font-semibold text-balance text-foreground">
+                {a.href ? <Link href={a.href} className="hover:text-primary">{a.title}</Link> : a.title}
+              </h3>
               <p className="text-sm leading-relaxed text-muted-foreground">{a.excerpt}</p>
             </li>
           ))}
@@ -202,4 +204,3 @@ export function CallToAction() {
   )
 }
 
-export { SectionHeading }

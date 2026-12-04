@@ -1,39 +1,86 @@
 'use client'
 
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
-import { useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, QrCode, Receipt } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, ArrowRight, CalendarX2, CheckCircle2, Loader2, QrCode, Receipt } from 'lucide-react'
 import { toast } from 'sonner'
 import { PaymentPanel } from './payment-panel'
+import { EmptyState } from '@/components/shared/page-blocks'
 import { Stepper } from '@/components/shared/stepper'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
 import { categoryDescriptions, categoryLabels, formatDateRange, formatDZD } from '@/lib/labels'
 import { roleLabels } from '@/lib/roles'
-import { useApp } from '@/lib/store'
-import type { ParticipantCategory, Registration } from '@/lib/types'
+import { guestTokenFor, rememberGuestRegistration, useApp } from '@/lib/store'
+import type { ParticipantCategory, Registration, ScientificEvent } from '@/lib/types'
+import { useApi } from '@/lib/use-api'
 import { cn } from '@/lib/utils'
 
 const steps = ['Catégorie', 'Informations', 'Paiement', 'Confirmation']
 
+const CATEGORIES: ParticipantCategory[] = ['communicant', 'auditeur', 'etudiant', 'personnel']
+
 export function RegistrationFlow({ id }: { id: string }) {
-  const { events, user, ready, login, register, pay } = useApp()
-  const event = events.find((e) => e.id === id)
+  const { user, ready, register } = useApp()
+  const params = useSearchParams()
+  const { data: event, loading, error: loadError } = useApi<ScientificEvent>(`/public/events/${encodeURIComponent(id)}`)
+  const requestedCategory = params.get('category') as ParticipantCategory | null
   const [step, setStep] = useState(0)
-  const [category, setCategory] = useState<ParticipantCategory | ''>('')
-  const [institution, setInstitution] = useState('Université Badji Mokhtar – Annaba')
+  const [category, setCategory] = useState<ParticipantCategory | ''>(requestedCategory && CATEGORIES.includes(requestedCategory) ? requestedCategory : '')
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
+  const [email, setEmail] = useState('')
+  const [institution, setInstitution] = useState('')
   const [phone, setPhone] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [registration, setRegistration] = useState<Registration | null>(null)
+  const [token, setToken] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
 
-  if (!event) notFound()
-  if (!ready) return null
+  // Pré-remplissage unique de l'établissement à partir du compte connecté.
+  const [prefilled, setPrefilled] = useState(false)
+  if (!prefilled && user?.institution && !institution) {
+    setPrefilled(true)
+    setInstitution(user.institution)
+  }
+
+  // Reprise d'une inscription (lien reçu par e-mail ou inscription précédente depuis ce navigateur)
+  const ref = params.get('ref')
+  const urlToken = params.get('token') ?? undefined
+  useEffect(() => {
+    if (!ref || !ready) return
+    const t = urlToken ?? guestTokenFor(ref)
+    if (urlToken) rememberGuestRegistration(ref, urlToken)
+    apiFetch<Registration>(`/registrations/${encodeURIComponent(ref)}`, { headers: t ? { 'X-Registration-Token': t } : {} })
+      .then((r) => {
+        setRegistration(r)
+        setToken(t)
+        setCategory(r.category)
+        setStep(r.status === 'paiement_attente' ? 2 : r.status === 'annulee' ? 0 : 3)
+      })
+      .catch((err) => toast.error('Inscription introuvable', { description: errorMessage(err) }))
+  }, [ref, urlToken, ready])
+
+  if (loading || !ready)
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-10 w-2/3" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    )
+  if (!event)
+    return <EmptyState icon={CalendarX2} title="Inscriptions indisponibles" description={loadError ?? 'Cette manifestation n’existe pas ou n’est pas publiée.'} />
+
+  const closed =
+    (event.registrationDeadline && new Date(event.registrationDeadline + 'T23:59:59') < new Date()) || new Date(event.endDate + 'T23:59:59') < new Date()
 
   const header = (
     <div className="flex flex-col gap-2">
-      <Link href={`/manifestations/${event.id}`} className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+      <Link href={`/manifestations/${event.slug}`} className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden />
         Retour à la manifestation
       </Link>
@@ -42,32 +89,55 @@ export function RegistrationFlow({ id }: { id: string }) {
     </div>
   )
 
-  if (!user)
+  if (closed && !registration)
     return (
       <div className="flex flex-col gap-8">
         {header}
-        <div className="flex flex-col gap-4 rounded-xl border bg-card p-6 shadow-xs">
-          <p className="font-semibold">Connectez-vous pour vous inscrire</p>
-          <p className="text-sm text-muted-foreground">Un compte est nécessaire pour gérer votre inscription, votre badge et votre attestation.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button className="h-10 px-4" onClick={() => login('participant')}>Continuer en tant que participant (démo)</Button>
-            <Link href={`/connexion?role=participant&next=/manifestations/${event.id}/inscription`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>Se connecter</Link>
-          </div>
-        </div>
+        <EmptyState icon={CalendarX2} title="Inscriptions closes" description="La date limite d’inscription est dépassée pour cette manifestation." />
       </div>
     )
 
-  function submitInfo() {
+  async function submitInfo() {
     const err: Record<string, string> = {}
-    if (!institution.trim()) err.institution = 'Indiquez votre établissement.'
-    if (!/^0[5-7]\d{8}$/.test(phone.replace(/\s/g, ''))) err.phone = 'Numéro algérien attendu (ex. 0661 23 45 67).'
+    if (!user) {
+      if (!firstName.trim()) err.firstName = 'Indiquez votre prénom.'
+      if (!lastName.trim()) err.lastName = 'Indiquez votre nom.'
+      if (!/^\S+@\S+\.\S+$/.test(email.trim())) err.email = 'Adresse e-mail invalide.'
+    }
+    if (institution.trim().length < 2) err.institution = 'Indiquez votre établissement.'
+    if (phone.trim() && !/^\+?[\d\s.-]{8,20}$/.test(phone.trim())) err.phone = 'Numéro de téléphone invalide (ex. 0661 23 45 67).'
     setErrors(err)
     if (Object.keys(err).length) return
-    const reg = register({ eventId: event!.id, category: category as ParticipantCategory, institution })
-    setRegistration(reg)
-    toast.success('Inscription enregistrée', { description: 'Il ne reste plus qu’à régler les frais.' })
-    setStep(2)
+    setBusy(true)
+    try {
+      const reg = await register({
+        eventId: event!.id,
+        category: category as ParticipantCategory,
+        institution: institution.trim(),
+        phone: phone.trim() || undefined,
+        ...(user ? {} : { firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim() }),
+      })
+      setRegistration(reg)
+      setToken(reg.accessToken)
+      if (reg.status === 'paiement_attente') {
+        toast.success(reg.resumed ? 'Inscription retrouvée' : 'Inscription enregistrée', { description: 'Il ne reste plus qu’à régler les frais.' })
+        setStep(2)
+      } else {
+        toast.success('Inscription confirmée', { description: 'Inscription gratuite : votre badge est disponible.' })
+        setStep(3)
+      }
+    } catch (err) {
+      toast.error('Inscription impossible', { description: errorMessage(err) })
+    } finally {
+      setBusy(false)
+    }
   }
+
+  const tokenHeaders = token ? { 'X-Registration-Token': token } : undefined
+  const dl = (kind: 'receipt' | 'badge', name: string) =>
+    downloadFile(`/registrations/${encodeURIComponent(registration!.reference ?? registration!.id)}/${kind}`, name, { headers: tokenHeaders }).catch((err) =>
+      toast.error('Téléchargement impossible', { description: errorMessage(err) }),
+    )
 
   return (
     <div className="flex flex-col gap-8">
@@ -80,7 +150,7 @@ export function RegistrationFlow({ id }: { id: string }) {
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-3 font-heading font-semibold">Choisissez votre catégorie de participant</legend>
               <div className="grid gap-3 sm:grid-cols-2">
-                {(Object.keys(event.fees) as ParticipantCategory[]).map((c) => (
+                {CATEGORIES.map((c) => (
                   <label key={c} className={cn('flex cursor-pointer flex-col gap-2 rounded-xl border p-4 transition-colors', category === c ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted')}>
                     <span className="flex items-center justify-between">
                       <span className="flex items-center gap-2 text-sm font-semibold">
@@ -101,30 +171,63 @@ export function RegistrationFlow({ id }: { id: string }) {
 
           {step === 1 && (
             <div className="flex flex-col gap-5">
+              {!user && (
+                <p className="rounded-lg bg-surface p-3 text-sm text-muted-foreground">
+                  Aucun compte n’est nécessaire : un lien personnel de suivi vous sera envoyé par e-mail.{' '}
+                  <Link href={`/connexion?next=/manifestations/${event.slug}/inscription`} className="font-medium text-primary hover:underline">
+                    J’ai déjà un compte
+                  </Link>
+                </p>
+              )}
               <div className="grid gap-5 md:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="name">Nom complet</Label>
-                  <Input id="name" value={user.name} readOnly className="h-10 bg-surface" />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="email">E-mail</Label>
-                  <Input id="email" value={user.email} readOnly className="h-10 bg-surface" />
-                </div>
+                {user ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="name">Nom complet</Label>
+                      <Input id="name" value={user.name} readOnly className="h-10 bg-surface" />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="email">E-mail</Label>
+                      <Input id="email" value={user.email} readOnly className="h-10 bg-surface" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="firstName">Prénom</Label>
+                      <Input id="firstName" autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} aria-invalid={!!errors.firstName} className="h-10" />
+                      {errors.firstName && <p className="text-xs text-destructive">{errors.firstName}</p>}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="lastName">Nom</Label>
+                      <Input id="lastName" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} aria-invalid={!!errors.lastName} className="h-10" />
+                      {errors.lastName && <p className="text-xs text-destructive">{errors.lastName}</p>}
+                    </div>
+                    <div className="flex flex-col gap-2 md:col-span-2">
+                      <Label htmlFor="email">E-mail</Label>
+                      <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!errors.email} className="h-10" />
+                      {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
+                    </div>
+                  </>
+                )}
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="institution">Établissement</Label>
                   <Input id="institution" value={institution} onChange={(e) => setInstitution(e.target.value)} aria-invalid={!!errors.institution} className="h-10" />
                   {errors.institution && <p className="text-xs text-destructive">{errors.institution}</p>}
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="phone">Téléphone</Label>
+                  <Label htmlFor="phone">Téléphone (facultatif)</Label>
                   <Input id="phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={!!errors.phone} placeholder="0661 23 45 67" className="h-10" />
                   {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">Profil connecté : {roleLabels[user.role]}</p>
+              {user && <p className="text-xs text-muted-foreground">Profil connecté : {roleLabels[user.role]}</p>}
               <div className="flex justify-between pt-2">
                 <Button variant="ghost" className="h-10 px-4" onClick={() => setStep(0)}><ArrowLeft aria-hidden />Précédent</Button>
-                <Button className="h-10 px-4" onClick={submitInfo}>Confirmer l’inscription<ArrowRight aria-hidden /></Button>
+                <Button className="h-10 px-4" disabled={busy} onClick={submitInfo}>
+                  {busy && <Loader2 className="animate-spin" aria-hidden />}
+                  Confirmer l’inscription<ArrowRight aria-hidden />
+                </Button>
               </div>
             </div>
           )}
@@ -133,10 +236,11 @@ export function RegistrationFlow({ id }: { id: string }) {
             <PaymentPanel
               registration={registration}
               event={event}
-              onPaid={() => {
-                const updated = pay(registration.id)
-                if (updated) setRegistration(updated)
-                toast.success('Paiement accepté', { description: 'Votre badge est disponible.' })
+              token={token}
+              onUpdate={setRegistration}
+              onPaid={(updated) => {
+                setRegistration(updated)
+                toast.success('Paiement accepté', { description: 'Votre reçu et votre badge sont disponibles.' })
                 setStep(3)
               }}
             />
@@ -150,12 +254,16 @@ export function RegistrationFlow({ id }: { id: string }) {
               <div className="flex flex-col gap-1">
                 <h2 className="text-xl font-bold">Inscription confirmée</h2>
                 <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                  Un e-mail de confirmation a été envoyé à {user.email}. Présentez votre badge QR à l’accueil le jour de la manifestation.
+                  Un e-mail de confirmation a été envoyé à {registration.email}. Présentez votre badge QR à l’accueil le jour de la manifestation.
                 </p>
+                <p className="font-mono text-xs text-muted-foreground">Réf. {registration.reference} · Badge {registration.badgeNumber}</p>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
-                <Link href="/espace/badge" className={cn(buttonVariants(), 'h-10 px-4')}><QrCode aria-hidden />Afficher mon badge</Link>
-                <Link href={`/espace/inscriptions/${registration.id}/recu`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}><Receipt aria-hidden />Télécharger le reçu</Link>
+                <Button className="h-10 px-4" onClick={() => dl('badge', `badge-${registration.badgeNumber}.pdf`)}><QrCode aria-hidden />Télécharger mon badge</Button>
+                {registration.payment && (
+                  <Button variant="outline" className="h-10 px-4" onClick={() => dl('receipt', `recu-${registration.reference}.pdf`)}><Receipt aria-hidden />Télécharger le reçu</Button>
+                )}
+                {user && <Link href="/espace/inscriptions" className={cn(buttonVariants({ variant: 'ghost' }), 'h-10 px-4')}>Mes inscriptions</Link>}
               </div>
             </div>
           )}
@@ -165,8 +273,8 @@ export function RegistrationFlow({ id }: { id: string }) {
           <h2 className="font-semibold">Récapitulatif</h2>
           <dl className="flex flex-col gap-3 text-sm">
             <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Catégorie</dt><dd className="font-medium">{category ? categoryLabels[category] : '—'}</dd></div>
-            <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Clôture</dt><dd className="font-medium">{event.registrationDeadline ? formatDateRange(event.registrationDeadline, event.registrationDeadline) : '—'}</dd></div>
-            <div className="flex justify-between gap-4 border-t pt-3"><dt className="font-semibold">Total</dt><dd className="font-heading text-lg font-bold text-primary tabular-nums">{category ? formatDZD(event.fees[category]) : '—'}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Clôture</dt><dd className="font-medium">{event.registrationDeadline ? formatDateRange(event.registrationDeadline, event.registrationDeadline) : formatDateRange(event.startDate, event.startDate)}</dd></div>
+            <div className="flex justify-between gap-4 border-t pt-3"><dt className="font-semibold">Total</dt><dd className="font-heading text-lg font-bold text-primary tabular-nums">{registration ? formatDZD(registration.amount) : category ? formatDZD(event.fees[category]) : '—'}</dd></div>
           </dl>
         </aside>
       </div>

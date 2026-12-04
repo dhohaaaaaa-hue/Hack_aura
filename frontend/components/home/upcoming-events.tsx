@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { EventCard } from '@/components/events/event-card'
-import { SectionHeading } from '@/components/home/sections'
+import { SectionHeading } from '@/components/home/section-heading'
 import { buttonVariants } from '@/components/ui/button'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 export function UpcomingEvents() {
   const { events } = useApp()
   const upcoming = events
-    .filter((e) => e.status === 'validee')
+    .filter((e) => e.status === 'validee' && e.endDate >= new Date().toISOString().slice(0, 10))
     .sort((a, b) => a.startDate.localeCompare(b.startDate))
     .slice(0, 3)
 

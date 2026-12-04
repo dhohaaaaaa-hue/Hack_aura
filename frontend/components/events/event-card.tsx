@@ -23,7 +23,7 @@ export function EventCard({ event }: { event: ScientificEvent }) {
         <div className="flex flex-col gap-2">
           <p className="text-xs font-medium text-primary">{event.laboratory}</p>
           <h3 className="line-clamp-2 text-base leading-snug font-semibold text-foreground text-balance">
-            <Link href={`/manifestations/${event.id}`} className="after:absolute after:inset-0 focus-visible:outline-none">
+            <Link href={`/manifestations/${event.slug}`} className="after:absolute after:inset-0 focus-visible:outline-none">
               <span className="relative">{event.title}</span>
             </Link>
           </h3>
@@ -40,7 +40,11 @@ export function EventCard({ event }: { event: ScientificEvent }) {
         </ul>
         <div className="mt-auto flex items-center justify-between border-t pt-4 text-xs">
           <span className="text-muted-foreground">
-            Soumissions jusqu’au <span className="font-semibold text-brand-red">{formatDate(event.submissionDeadline, { day: 'numeric', month: 'short' })}</span>
+            {event.submissionDeadline ? (
+              <>Soumissions jusqu’au <span className="font-semibold text-brand-red">{formatDate(event.submissionDeadline, { day: 'numeric', month: 'short' })}</span></>
+            ) : (
+              'Sans appel à communications'
+            )}
           </span>
           <ArrowUpRight className="size-4 text-muted-foreground transition-colors group-hover:text-primary" aria-hidden />
         </div>

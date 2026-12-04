@@ -19,11 +19,12 @@ export function UniversityLogo({ height = 44, className, priority }: { height?: 
 
 export function BrandLockup({ compact, href = '/', className }: { compact?: boolean; href?: string; className?: string }) {
   return (
-    <Link href={href} className={cn('flex items-center gap-3', className)} aria-label="Accueil – Manifestations scientifiques UBMA">
+    <Link href={href} className={cn('flex min-w-0 items-center gap-3', className)} aria-label="Accueil – Manifestations scientifiques UBMA">
       <UniversityLogo height={compact ? 36 : 44} priority />
-      <span className="flex flex-col leading-tight">
+      <span className="flex min-w-0 flex-col leading-tight">
         <span className="font-heading text-sm font-bold text-foreground">Manifestations Scientifiques</span>
-        <span className="text-xs text-muted-foreground">Université Badji Mokhtar – Annaba</span>
+        {/* Sous-titre masqué sur très petits écrans pour éviter le débordement de l'en-tête */}
+        <span className="hidden text-xs text-muted-foreground min-[420px]:block">Université Badji Mokhtar – Annaba</span>
       </span>
     </Link>
   )

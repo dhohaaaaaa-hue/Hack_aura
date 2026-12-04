@@ -7,8 +7,8 @@ import { SectionCard } from '@/components/shared/page-blocks'
 import { EventStatusBadge } from '@/components/shared/status-badge'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { formatDate, formatDateRange } from '@/lib/labels'
-import { monthlyActivity } from '@/lib/mock-data'
 import type { ScientificEvent } from '@/lib/types'
+import { useApi } from '@/lib/use-api'
 
 const activityConfig = {
   soumissions: { label: 'Communications soumises', color: 'var(--chart-1)' },
@@ -16,13 +16,18 @@ const activityConfig = {
 } satisfies ChartConfig
 
 export function ActivityChart({ title = 'Activité scientifique – semestre en cours' }: { title?: string }) {
+  const { data } = useApi<Array<{ mois: string; manifestations: number; soumissions: number }>>('/dashboard/activity')
+  const months = data ?? []
   return (
-    <SectionCard title={title} description="Communications soumises par mois (juillet – décembre 2026)">
+    <SectionCard
+      title={title}
+      description={months.length ? `Communications soumises par mois (${months[0].mois.toLowerCase()} – ${months[months.length - 1].mois.toLowerCase()})` : 'Communications soumises par mois'}
+    >
       <ChartContainer config={activityConfig} className="h-64 w-full">
-        <BarChart data={monthlyActivity} margin={{ left: -16, right: 8 }}>
+        <BarChart data={months} margin={{ left: -16, right: 8 }}>
           <CartesianGrid vertical={false} strokeDasharray="3 3" />
           <XAxis dataKey="mois" tickLine={false} axisLine={false} tickMargin={8} />
-          <YAxis tickLine={false} axisLine={false} width={40} />
+          <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false} />
           <ChartTooltip content={<ChartTooltipContent />} />
           <Bar dataKey="soumissions" fill="var(--color-soumissions)" radius={[6, 6, 0, 0]} maxBarSize={36} />
         </BarChart>
@@ -109,7 +114,8 @@ export interface Activity {
 
 export function RecentActivity({ items }: { items: Activity[] }) {
   return (
-    <SectionCard title="Activités récentes">
+    <SectionCard title="Activités récentes" className="min-w-0">
+      {items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Aucune activité récente.</p>}
       <ol className="flex flex-col gap-5">
         {items.map((a, i) => (
           <li key={a.id} className="relative flex gap-3">
@@ -117,8 +123,8 @@ export function RecentActivity({ items }: { items: Activity[] }) {
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
               <a.icon className="size-4" aria-hidden />
             </span>
-            <div className="flex min-w-0 flex-col">
-              <p className="text-sm font-medium text-foreground">{a.title}</p>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <p className="text-sm font-medium break-words text-foreground">{a.title}</p>
               <p className="truncate text-xs text-muted-foreground">{a.meta}</p>
               <time className="text-[11px] text-muted-foreground">{/^\d{4}-/.test(a.date) ? formatDate(a.date) : a.date}</time>
             </div>

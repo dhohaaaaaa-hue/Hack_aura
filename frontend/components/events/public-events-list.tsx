@@ -10,7 +10,7 @@ import { useApp } from '@/lib/store'
 import type { EventType } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const types: (EventType | 'Tous')[] = ['Tous', 'Conférence internationale', 'Séminaire', 'Workshop', 'Journée d’étude', 'Symposium', 'Compétition scientifique']
+const types: (EventType | 'Tous')[] = ['Tous', 'Conférence internationale', 'Conférence nationale', 'Séminaire', 'Workshop', 'Journée d’étude', 'Symposium', 'Compétition scientifique']
 
 export function PublicEventsList() {
   const { events } = useApp()

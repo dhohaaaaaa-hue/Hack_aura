@@ -17,7 +17,9 @@ export const paperStatusMeta: Record<PaperStatus, { label: string; tone: Tone }>
   en_evaluation: { label: 'En cours d’évaluation', tone: 'pending' },
   accepte: { label: 'Accepté', tone: 'success' },
   accepte_reserve: { label: 'Accepté sous réserve', tone: 'progress' },
+  revise: { label: 'Version révisée', tone: 'pending' },
   refuse: { label: 'Refusé', tone: 'danger' },
+  retire: { label: 'Retiré', tone: 'neutral' },
 }
 
 export const recommendationLabels: Record<Recommendation, string> = {
@@ -48,12 +50,14 @@ export const categoryDescriptions: Record<ParticipantCategory, string> = {
   personnel: 'Enseignant ou personnel de l’UBMA',
 }
 
-export function formatDate(iso: string, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' }) {
-  return new Intl.DateTimeFormat('fr-DZ', opts).format(new Date(iso))
+export function formatDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' }) {
+  const d = iso ? new Date(iso) : null
+  if (!d || Number.isNaN(d.getTime())) return '—'
+  return new Intl.DateTimeFormat('fr-DZ', opts).format(d)
 }
 
 export function formatDateRange(start: string, end: string) {
-  if (start === end) return formatDate(start)
+  if (!end || start === end) return formatDate(start)
   const s = new Date(start)
   const e = new Date(end)
   if (s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear()) {

@@ -10,11 +10,14 @@ import { EventStatusBadge } from '@/components/shared/status-badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { DecisionButtons } from './decision-panel'
 import { eventStatusMeta, formatDateRange, formatDZD } from '@/lib/labels'
 import { useApp } from '@/lib/store'
-import type { EventStatus } from '@/lib/types'
+import type { Paged } from '@/lib/api'
+import type { ScientificEvent } from '@/lib/types'
+import { useApi } from '@/lib/use-api'
 import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 5
@@ -26,16 +29,17 @@ export function EventsTable({ mode = 'all' }: { mode?: 'all' | 'validations' }) 
   const [status, setStatus] = useState<string>('tous')
   const [page, setPage] = useState(1)
 
+  // Le périmètre est calculé par le serveur selon les rôles réels (organisateur, laboratoire, faculté, rectorat).
+  const opinionMode = mode === 'validations' && (user?.role === 'directeur_labo' || user?.role === 'chef_departement')
+  const scope =
+    mode === 'validations' && !opinionMode ? 'to_validate' : user?.role === 'organisateur' || user?.role === 'directeur_labo' ? 'mine' : 'all'
+  const { data, loading, error } = useApi<Paged<ScientificEvent>>(user ? `/events?scope=${scope}&pageSize=200` : null, { deps: [events] })
+
   const scoped = useMemo(() => {
-    let list = events
-    if (user?.role === 'organisateur') list = list.filter((e) => e.laboratory.includes('LRI') || e.responsible === user.name)
-    if (user?.role === 'directeur_labo') list = list.filter((e) => e.laboratory.includes('LRI'))
-    if (mode === 'validations') {
-      if (user?.role === 'doyen' || user?.role === 'directeur_labo') list = list.filter((e) => e.status === 'attente_n2')
-      if (user?.role === 'rectorat') list = list.filter((e) => e.status === 'attente_n3' || e.status === 'validee_n2')
-    }
+    let list = data?.items ?? []
+    if (opinionMode) list = list.filter((e) => e.permissions?.canGiveOpinion)
     return list
-  }, [events, user, mode])
+  }, [data, opinionMode])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -47,8 +51,8 @@ export function EventsTable({ mode = 'all' }: { mode?: 'all' | 'validations' }) 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const current = Math.min(page, pages)
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
-  const canCreate = user?.role === 'organisateur'
-  const editable = (s: EventStatus) => canCreate && (s === 'brouillon' || s === 'a_corriger')
+  const canCreate = user?.role === 'organisateur' || user?.role === 'directeur_labo'
+  const editable = (e: ScientificEvent) => !!e.permissions?.canEdit && e.status !== 'validee'
 
   return (
     <>
@@ -60,6 +64,8 @@ export function EventsTable({ mode = 'all' }: { mode?: 'all' | 'validations' }) 
               ? 'Demandes validées par les Doyens, en attente de votre validation finale (N3).'
               : user?.role === 'directeur_labo'
                 ? 'Manifestations du laboratoire en cours d’examen par le Décanat. Votre avis est consultatif.'
+                : user?.role === 'chef_departement'
+                ? 'Manifestations du département en cours de validation. Votre avis (N1) est consultatif.'
                 : 'Demandes transmises par les organisateurs de la faculté, en attente de validation N2.'
             : 'Consultez, filtrez et suivez l’ensemble des manifestations et leur statut de validation.'
         }
@@ -96,7 +102,15 @@ export function EventsTable({ mode = 'all' }: { mode?: 'all' | 'validations' }) 
           )}
         </div>
 
-        {rows.length === 0 ? (
+        {loading && !data ? (
+          <div className="flex flex-col gap-3 p-4" aria-busy="true" aria-live="polite">
+            {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+          </div>
+        ) : error && !data ? (
+          <div className="p-6">
+            <EmptyState icon={CalendarX2} title="Chargement impossible" description={error} />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               icon={CalendarX2}
@@ -137,11 +151,11 @@ export function EventsTable({ mode = 'all' }: { mode?: 'all' | 'validations' }) 
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-52">
                           <DropdownMenuItem onClick={() => router.push(`/espace/manifestations/${e.id}`)}><Eye aria-hidden />Voir le détail</DropdownMenuItem>
-                          {editable(e.status) && (
+                          {editable(e) && (
                             <DropdownMenuItem onClick={() => router.push(`/espace/manifestations/${e.id}/modifier`)}><Pencil aria-hidden />Modifier</DropdownMenuItem>
                           )}
                           {e.status === 'validee' && (
-                            <DropdownMenuItem onClick={() => router.push(`/manifestations/${e.id}`)}><Globe aria-hidden />Page publique</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => router.push(`/manifestations/${e.slug}`)}><Globe aria-hidden />Page publique</DropdownMenuItem>
                           )}
                         </DropdownMenuContent>
                       </DropdownMenu>

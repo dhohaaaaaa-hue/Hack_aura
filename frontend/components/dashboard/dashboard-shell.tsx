@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { useState } from 'react'
 import { Bell, ChevronRight, LogOut, Menu, Repeat, UserRound } from 'lucide-react'
 import { BrandLockup, UniversityLogo } from '@/components/brand/logo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -17,7 +18,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { allRoles, roleDescriptions, roleLabels, roleNavigation } from '@/lib/roles'
+import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
+import { DEMO_PASSWORD, demoAccounts } from '@/lib/demo-accounts'
+import { roleDescriptions, roleLabels, roleNavigation } from '@/lib/roles'
 import { useApp } from '@/lib/store'
 import type { Role } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -108,7 +112,7 @@ function Breadcrumbs() {
 }
 
 function Notifications() {
-  const { notifications, markAllRead } = useApp()
+  const { notifications, markAllRead, markRead } = useApp()
   const router = useRouter()
   const unread = notifications.filter((n) => !n.read).length
   return (
@@ -129,7 +133,7 @@ function Notifications() {
           <DropdownMenuLabel className="flex items-center justify-between">
             Notifications
             {unread > 0 && (
-              <button type="button" onClick={markAllRead} className="text-xs font-medium text-primary hover:underline">
+              <button type="button" onClick={() => void markAllRead()} className="text-xs font-medium text-primary hover:underline">
                 Tout marquer comme lu
               </button>
             )}
@@ -137,7 +141,14 @@ function Notifications() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         {notifications.slice(0, 6).map((n) => (
-          <DropdownMenuItem key={n.id} onClick={() => n.href && router.push(n.href)} className="flex items-start gap-3 py-2.5">
+          <DropdownMenuItem
+            key={n.id}
+            onClick={() => {
+              if (!n.read) void markRead(n.id)
+              if (n.href) router.push(n.href)
+            }}
+            className="flex items-start gap-3 py-2.5"
+          >
             <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', n.read ? 'bg-border' : 'bg-primary')} aria-hidden />
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium text-foreground">{n.title}</span>
@@ -152,9 +163,10 @@ function Notifications() {
 }
 
 function UserMenu() {
-  const { user, logout, login } = useApp()
+  const { user, logout, switchRole } = useApp()
   const router = useRouter()
   if (!user) return null
+  const otherRoles = (user.roles ?? []).filter((r) => r !== user.role)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg p-1 pr-2 transition-colors hover:bg-muted" aria-label="Menu du profil">
@@ -174,24 +186,36 @@ function UserMenu() {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem>
+        <DropdownMenuItem onClick={() => router.push('/espace/profil')}>
           <UserRound aria-hidden />
           Mon profil
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Repeat className="size-3.5" aria-hidden />
-            Changer de profil (démo)
-          </DropdownMenuLabel>
-          {allRoles.filter((r) => r !== user.role).map((r) => (
-            <DropdownMenuItem key={r} onClick={() => { login(r); router.push('/espace') }} className="text-sm">
-              {roleLabels[r]}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={() => { logout(); router.push('/connexion') }}>
+        {otherRoles.length > 0 && (
+          <>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Repeat className="size-3.5" aria-hidden />
+                Changer d’espace
+              </DropdownMenuLabel>
+              {otherRoles.map((r) => (
+                <DropdownMenuItem
+                  key={r}
+                  onClick={() =>
+                    switchRole(r)
+                      .then(() => router.push('/espace'))
+                      .catch((err) => toast.error(errorMessage(err)))
+                  }
+                  className="text-sm"
+                >
+                  {roleLabels[r]}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem variant="destructive" onClick={() => { void logout().finally(() => router.push('/connexion')) }}>
           <LogOut aria-hidden />
           Se déconnecter
         </DropdownMenuItem>
@@ -202,6 +226,17 @@ function UserMenu() {
 
 function LoginGate() {
   const { login } = useApp()
+  const [pending, setPending] = useState<string | null>(null)
+  async function quickLogin(email: string) {
+    setPending(email)
+    try {
+      await login(email, DEMO_PASSWORD)
+    } catch (err) {
+      toast.error(errorMessage(err, 'Connexion impossible.'))
+    } finally {
+      setPending(null)
+    }
+  }
   return (
     <main className="flex min-h-dvh items-center justify-center bg-surface px-4 py-12">
       <div className="flex w-full max-w-3xl flex-col gap-8 rounded-2xl border bg-card p-6 shadow-sm md:p-10">
@@ -210,20 +245,21 @@ function LoginGate() {
           <div>
             <h1 className="text-2xl font-bold">Accès réservé</h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Connectez-vous pour accéder à votre espace, ou choisissez directement un profil de démonstration.
+              Connectez-vous pour accéder à votre espace, ou ouvrez directement l’un des comptes de démonstration.
             </p>
           </div>
         </div>
         <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-          {allRoles.map((r) => (
-            <li key={r}>
+          {demoAccounts.map((a) => (
+            <li key={a.email}>
               <button
                 type="button"
-                onClick={() => login(r)}
-                className="flex h-full w-full flex-col items-start gap-1 rounded-xl border bg-background p-4 text-left transition-colors hover:border-primary hover:bg-accent"
+                disabled={!!pending}
+                onClick={() => quickLogin(a.email)}
+                className="flex h-full w-full flex-col items-start gap-1 rounded-xl border bg-background p-4 text-left transition-colors hover:border-primary hover:bg-accent disabled:opacity-60"
               >
-                <span className="text-sm font-semibold text-foreground">{roleLabels[r]}</span>
-                <span className="text-xs leading-relaxed text-muted-foreground">{roleDescriptions[r]}</span>
+                <span className="text-sm font-semibold text-foreground">{a.label}</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">{pending === a.email ? 'Connexion…' : `${a.name} · ${roleDescriptions[a.role]}`}</span>
               </button>
             </li>
           ))}

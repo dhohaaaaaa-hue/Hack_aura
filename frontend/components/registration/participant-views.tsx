@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Award, CreditCard, Printer, QrCode, Receipt as ReceiptIcon, Search, Ticket, XCircle } from 'lucide-react'
+import { Award, CreditCard, Download, Loader2, Printer, QrCode, Receipt as ReceiptIcon, Search, Ticket, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Certificate, ParticipantBadge, Receipt } from './documents'
 import { PaymentPanel } from './payment-panel'
@@ -12,22 +12,48 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { categoryLabels, formatDate, formatDateRange, formatDZD } from '@/lib/labels'
+import { SimpleSelect } from '@/components/shared/simple-select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { downloadFile, errorMessage } from '@/lib/api'
+import { categoryLabels, formatDateRange, formatDZD } from '@/lib/labels'
 import { useApp } from '@/lib/store'
-import type { Registration } from '@/lib/types'
+import type { PaymentTransaction, Registration, ScientificEvent } from '@/lib/types'
+import { useApi } from '@/lib/use-api'
 import { cn } from '@/lib/utils'
 
+/** Inscriptions de l'utilisateur (liste déjà filtrée par le serveur + inscriptions sans compte de ce navigateur). */
 function useMine() {
-  const { registrations, user } = useApp()
-  return registrations.filter((r) => r.email === user?.email)
+  const { registrations } = useApp()
+  return registrations
+}
+
+/** Manifestation d'une inscription (liste publique), avec repli minimal sur les données de l'inscription. */
+function useEventOf() {
+  const { events } = useApp()
+  return (r: Registration): ScientificEvent =>
+    events.find((e) => e.id === r.eventId) ??
+    ({ id: r.eventId, title: r.eventTitle ?? '', startDate: r.createdAt, endDate: r.createdAt, location: '', responsible: '', slug: r.eventId } as ScientificEvent)
+}
+
+function docPath(r: Registration, kind: 'receipt' | 'badge' | 'certificate') {
+  return `/registrations/${encodeURIComponent(r.reference ?? r.id)}/${kind}`
+}
+
+export function downloadRegistrationDoc(r: Registration, kind: 'receipt' | 'badge' | 'certificate') {
+  const names = { receipt: `recu-${r.reference}.pdf`, badge: `badge-${r.badgeNumber}.pdf`, certificate: `attestation-${r.reference}.pdf` }
+  return downloadFile(docPath(r, kind), names[kind], { headers: r.accessToken ? { 'X-Registration-Token': r.accessToken } : undefined }).catch((err) =>
+    toast.error('Téléchargement impossible', { description: errorMessage(err) }),
+  )
 }
 
 export function MyRegistrations() {
-  const { events, pay, cancelRegistration } = useApp()
+  const { cancelRegistration, loading } = useApp()
+  const eventOf = useEventOf()
   const mine = useMine()
   const [paying, setPaying] = useState<Registration | null>(null)
   const [cancelling, setCancelling] = useState<Registration | null>(null)
-  const payingEvent = paying && events.find((e) => e.id === paying.eventId)
+  const [busy, setBusy] = useState(false)
+  const payingEvent = paying && eventOf(paying)
 
   return (
     <>
@@ -36,17 +62,19 @@ export function MyRegistrations() {
         description="Retrouvez vos inscriptions, réglez les frais et accédez à vos documents."
         actions={<Link href="/manifestations" className={cn(buttonVariants(), 'h-10 px-4')}><Ticket aria-hidden />Nouvelle inscription</Link>}
       />
-      {mine.length === 0 ? (
+      {loading && mine.length === 0 ? (
+        <div className="grid gap-4 lg:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-40" />)}</div>
+      ) : mine.length === 0 ? (
         <EmptyState icon={Ticket} title="Aucune inscription" description="Inscrivez-vous à une manifestation depuis l’agenda scientifique." />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {mine.map((r) => {
-            const e = events.find((x) => x.id === r.eventId)!
+            const e = eventOf(r)
             return (
               <article key={r.id} className="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 flex-col gap-1">
-                    <p className="font-mono text-xs text-muted-foreground">{r.id.toUpperCase()} · {categoryLabels[r.category]}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{r.reference ?? r.id} · {categoryLabels[r.category]}</p>
                     <h2 className="text-sm leading-snug font-semibold text-balance">{e.title}</h2>
                     <p className="text-xs text-muted-foreground">{formatDateRange(e.startDate, e.endDate)}</p>
                   </div>
@@ -59,15 +87,15 @@ export function MyRegistrations() {
                       <Button className="h-9 px-3" onClick={() => setPaying(r)}><CreditCard aria-hidden />Payer</Button>
                     )}
                     {r.status === 'payee' && (
-                      <>
-                        <Link href={`/espace/inscriptions/${r.id}/recu`} className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><ReceiptIcon aria-hidden />Reçu</Link>
-                        <Link href="/espace/badge" className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><QrCode aria-hidden />Badge</Link>
-                      </>
+                      <Link href={`/espace/inscriptions/${r.reference ?? r.id}/recu`} className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><ReceiptIcon aria-hidden />Reçu</Link>
                     )}
-                    {r.attended && (
+                    {(r.status === 'payee' || r.status === 'confirmee') && (
+                      <Link href="/espace/badge" className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><QrCode aria-hidden />Badge</Link>
+                    )}
+                    {r.documents?.certificate && (
                       <Link href="/espace/attestations" className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><Award aria-hidden />Attestation</Link>
                     )}
-                    {(r.status === 'paiement_attente' || r.status === 'confirmee') && (
+                    {r.status === 'paiement_attente' && (
                       <Button variant="ghost" className="h-9 px-3 text-destructive" onClick={() => setCancelling(r)}>Annuler</Button>
                     )}
                   </div>
@@ -79,7 +107,7 @@ export function MyRegistrations() {
       )}
 
       <Dialog open={!!paying} onOpenChange={(o) => !o && setPaying(null)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Paiement des frais d’inscription</DialogTitle>
             <DialogDescription>Finalisez votre inscription pour obtenir votre badge.</DialogDescription>
@@ -88,8 +116,9 @@ export function MyRegistrations() {
             <PaymentPanel
               registration={paying}
               event={payingEvent}
+              token={paying.accessToken}
+              onUpdate={setPaying}
               onPaid={() => {
-                pay(paying.id)
                 toast.success('Paiement accepté', { description: 'Votre badge et votre reçu sont disponibles.' })
                 setPaying(null)
               }}
@@ -108,13 +137,21 @@ export function MyRegistrations() {
             <Button variant="outline" onClick={() => setCancelling(null)}>Conserver</Button>
             <Button
               variant="destructive"
-              onClick={() => {
-                cancelRegistration(cancelling!.id)
-                toast('Inscription annulée')
-                setCancelling(null)
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await cancelRegistration(cancelling!.reference ?? cancelling!.id, cancelling!.accessToken)
+                  toast('Inscription annulée')
+                  setCancelling(null)
+                } catch (err) {
+                  toast.error('Annulation impossible', { description: errorMessage(err) })
+                } finally {
+                  setBusy(false)
+                }
               }}
             >
-              <XCircle aria-hidden />
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : <XCircle aria-hidden />}
               Confirmer l’annulation
             </Button>
           </DialogFooter>
@@ -124,15 +161,33 @@ export function MyRegistrations() {
   )
 }
 
+interface MyTransaction extends PaymentTransaction {
+  registrationRef: string
+  eventTitle: string
+  cardLast4?: string
+}
+
+const txLabels: Record<string, { label: string; className: string }> = {
+  succeeded: { label: 'Réussi', className: 'text-primary' },
+  failed: { label: 'Refusé', className: 'text-brand-red' },
+  timeout: { label: 'Sans réponse', className: 'text-amber-700' },
+  pending: { label: 'En cours', className: 'text-amber-700' },
+  expired: { label: 'Expiré', className: 'text-muted-foreground' },
+  cancelled: { label: 'Annulé', className: 'text-muted-foreground' },
+}
+
 export function PaymentHistory() {
-  const { events } = useApp()
-  const paid = useMine().filter((r) => r.payment)
-  const total = paid.reduce((s, r) => s + (r.payment?.amount ?? 0), 0)
+  const { registrations } = useApp()
+  const { data, loading, error } = useApi<MyTransaction[]>('/payments/mine', { deps: [registrations] })
+  const rows = data ?? []
+  const total = rows.filter((t) => t.status === 'succeeded').reduce((s, t) => s + t.amount, 0)
   return (
     <>
-      <PageHeader title="Historique des paiements" description={`Total réglé : ${formatDZD(total)}`} />
-      {paid.length === 0 ? (
-        <EmptyState icon={CreditCard} title="Aucun paiement" description="Vos paiements apparaîtront ici." />
+      <PageHeader title="Historique des paiements" description={`Total réglé : ${formatDZD(total)} · toutes les tentatives, réussies ou non, sont conservées.`} />
+      {loading && !data ? (
+        <Skeleton className="h-48 w-full" />
+      ) : rows.length === 0 ? (
+        <EmptyState icon={CreditCard} title="Aucun paiement" description={error ?? 'Vos paiements apparaîtront ici.'} />
       ) : (
         <div className="rounded-xl border bg-card shadow-xs">
           <Table>
@@ -147,15 +202,22 @@ export function PaymentHistory() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paid.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell className="pl-4 font-mono text-xs">{r.payment!.reference}</TableCell>
-                  <TableCell className="text-sm">{formatDate(r.payment!.paidAt)}</TableCell>
-                  <TableCell className="whitespace-normal text-sm"><span className="line-clamp-1">{events.find((e) => e.id === r.eventId)?.title}</span></TableCell>
-                  <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{r.payment!.method}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{formatDZD(r.payment!.amount)}</TableCell>
+              {rows.map((t) => (
+                <TableRow key={t.reference}>
+                  <TableCell className="pl-4 font-mono text-xs">{t.reference}</TableCell>
+                  <TableCell className="text-sm">{new Date(t.createdAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}</TableCell>
+                  <TableCell className="whitespace-normal text-sm">
+                    <span className="line-clamp-1">{t.eventTitle}</span>
+                    {t.failureReason && <span className="line-clamp-1 text-xs text-muted-foreground">{t.failureReason}</span>}
+                  </TableCell>
+                  <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{t.method}{t.cardLast4 ? ` ···· ${t.cardLast4}` : ''}</TableCell>
+                  <TableCell className="text-right font-semibold tabular-nums">{formatDZD(t.amount)}</TableCell>
                   <TableCell className="pr-4 text-right">
-                    <Link href={`/espace/inscriptions/${r.id}/recu`} className="text-sm font-medium text-primary hover:underline">Voir</Link>
+                    {t.status === 'succeeded' ? (
+                      <Link href={`/espace/inscriptions/${t.registrationRef}/recu`} className="text-sm font-medium text-primary hover:underline">Voir</Link>
+                    ) : (
+                      <span className={cn('text-sm font-medium', txLabels[t.status]?.className)}>{txLabels[t.status]?.label ?? t.status}</span>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -171,26 +233,36 @@ function PrintButton() {
   return (
     <Button variant="outline" className="no-print h-10 px-4" onClick={() => window.print()}>
       <Printer aria-hidden />
-      Imprimer / PDF
+      Imprimer
+    </Button>
+  )
+}
+
+function PdfButton({ onClick, label = 'Télécharger le PDF' }: { onClick: () => void; label?: string }) {
+  return (
+    <Button className="no-print h-10 px-4" onClick={onClick}>
+      <Download aria-hidden />
+      {label}
     </Button>
   )
 }
 
 export function ReceiptView({ id }: { id: string }) {
-  const { registrations, events } = useApp()
-  const r = registrations.find((x) => x.id === id)
-  const e = r && events.find((x) => x.id === r.eventId)
-  if (!r || !e) return <EmptyState icon={ReceiptIcon} title="Reçu introuvable" description="Aucune inscription ne correspond." />
+  const { registrations, loading } = useApp()
+  const eventOf = useEventOf()
+  const r = registrations.find((x) => x.reference === id || x.id === id)
+  if (!r) return loading ? <Skeleton className="h-96 w-full" /> : <EmptyState icon={ReceiptIcon} title="Reçu introuvable" description="Aucune inscription ne correspond." />
+  if (!r.payment) return <EmptyState icon={ReceiptIcon} title="Reçu indisponible" description="Le reçu est émis après confirmation du paiement." />
   return (
     <>
-      <PageHeader className="no-print" title="Reçu de paiement" actions={<PrintButton />} />
-      <Receipt registration={r} event={e} />
+      <PageHeader className="no-print" title="Reçu de paiement" actions={<><PrintButton /><PdfButton onClick={() => downloadRegistrationDoc(r, 'receipt')} /></>} />
+      <Receipt registration={r} event={eventOf(r)} />
     </>
   )
 }
 
 export function BadgeView() {
-  const { events } = useApp()
+  const eventOf = useEventOf()
   const eligible = useMine().filter((r) => r.status === 'payee' || r.status === 'confirmee')
   return (
     <>
@@ -199,29 +271,41 @@ export function BadgeView() {
         <EmptyState icon={QrCode} title="Aucun badge disponible" description="Votre badge sera généré dès la confirmation de votre paiement." />
       ) : (
         <div className="grid justify-items-center gap-8 md:grid-cols-2 xl:grid-cols-3">
-          {eligible.map((r) => <ParticipantBadge key={r.id} registration={r} event={events.find((e) => e.id === r.eventId)!} />)}
+          {eligible.map((r) => (
+            <div key={r.id} className="flex flex-col items-center gap-3">
+              <ParticipantBadge registration={r} event={eventOf(r)} />
+              <Button variant="outline" className="no-print h-9 px-3" onClick={() => downloadRegistrationDoc(r, 'badge')}>
+                <Download aria-hidden />
+                Badge PDF
+              </Button>
+            </div>
+          ))}
         </div>
       )}
     </>
   )
 }
 
-export function certificateCode(r: Registration) {
-  return `UBMA-ATT-${r.createdAt.slice(0, 4)}-${r.qrCode.split('-').pop()}`
-}
-
 export function CertificatesView() {
-  const { events } = useApp()
-  const attended = useMine().filter((r) => r.attended)
+  const eventOf = useEventOf()
+  const issued = useMine().filter((r) => r.documents?.certificate)
   return (
     <>
-      <PageHeader className="no-print" title="Mes attestations" description="Attestations de participation délivrées après contrôle de présence." actions={attended.length > 0 && <PrintButton />} />
-      {attended.length === 0 ? (
-        <EmptyState icon={Award} title="Aucune attestation" description="Les attestations sont disponibles après validation de votre présence par l’accueil." />
+      <PageHeader className="no-print" title="Mes attestations" description="Attestations de participation délivrées après contrôle de présence." actions={issued.length > 0 && <PrintButton />} />
+      {issued.length === 0 ? (
+        <EmptyState icon={Award} title="Aucune attestation" description="Les attestations sont délivrées aux participants dont la présence a été enregistrée, à l’issue de la manifestation." />
       ) : (
         <div className="flex flex-col gap-10">
-          {attended.map((r) => (
-            <Certificate key={r.id} registration={r} event={events.find((e) => e.id === r.eventId)!} code={certificateCode(r)} />
+          {issued.map((r) => (
+            <div key={r.id} className="flex flex-col gap-3">
+              <Certificate registration={r} event={eventOf(r)} code={r.documents!.certificate!} />
+              <div className="no-print flex justify-center">
+                <Button variant="outline" className="h-9 px-3" onClick={() => downloadRegistrationDoc(r, 'certificate')}>
+                  <Download aria-hidden />
+                  Attestation PDF
+                </Button>
+              </div>
+            </div>
           ))}
         </div>
       )}
@@ -232,16 +316,61 @@ export function CertificatesView() {
 export function ParticipantsList() {
   const { registrations, events } = useApp()
   const [q, setQ] = useState('')
-  const list = registrations.filter((r) => !q || `${r.participantName} ${r.institution} ${r.qrCode}`.toLowerCase().includes(q.toLowerCase()))
+  const [eventId, setEventId] = useState('')
+  const [status, setStatus] = useState('')
+  const eventIds = [...new Set(registrations.map((r) => r.eventId))]
+  const list = registrations
+    .filter((r) => !eventId || r.eventId === eventId)
+    .filter((r) => !status || (status === 'present' ? r.attended : r.status === status))
+    .filter((r) => !q || `${r.participantName} ${r.institution} ${r.badgeNumber ?? ''} ${r.reference ?? ''} ${r.email}`.toLowerCase().includes(q.toLowerCase()))
+  const titleOf = (id: string) => events.find((e) => e.id === id)?.title ?? registrations.find((r) => r.eventId === id)?.eventTitle ?? id
   return (
     <>
-      <PageHeader title="Liste des inscrits" description="Inscriptions reçues pour les manifestations en cours." />
+      <PageHeader
+        title="Liste des inscrits"
+        description={`${list.length} inscription(s) · inscriptions reçues pour les manifestations que vous gérez.`}
+        actions={
+          eventId && (
+            <Button
+              variant="outline"
+              className="h-10 px-4"
+              onClick={() => downloadFile(`/events/${eventId}/registrations.csv`, 'participants.csv').catch((err) => toast.error(errorMessage(err)))}
+            >
+              <Download aria-hidden />
+              Export CSV
+            </Button>
+          )
+        }
+      />
       <div className="rounded-xl border bg-card shadow-xs">
-        <div className="border-b p-4">
-          <div className="relative max-w-md">
+        <div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center">
+          <div className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, établissement ou code QR…" className="h-10 pl-9" aria-label="Rechercher un inscrit" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, établissement, référence ou n° de badge…" className="h-10 pl-9" aria-label="Rechercher un inscrit" />
           </div>
+          <SimpleSelect
+            value={eventId}
+            onChange={setEventId}
+            ariaLabel="Filtrer par manifestation"
+            placeholder="Toutes les manifestations"
+            className="md:w-72"
+            options={[{ value: '', label: 'Toutes les manifestations' }, ...eventIds.map((id) => ({ value: id, label: titleOf(id) }))]}
+          />
+          <SimpleSelect
+            value={status}
+            onChange={setStatus}
+            ariaLabel="Filtrer par statut"
+            placeholder="Tous les statuts"
+            className="md:w-56"
+            options={[
+              { value: '', label: 'Tous les statuts' },
+              { value: 'payee', label: 'Payée' },
+              { value: 'confirmee', label: 'Confirmée (gratuite)' },
+              { value: 'paiement_attente', label: 'Paiement en attente' },
+              { value: 'annulee', label: 'Annulée' },
+              { value: 'present', label: 'Présents' },
+            ]}
+          />
         </div>
         <Table>
           <TableHeader>
@@ -259,10 +388,10 @@ export function ParticipantsList() {
                 <TableCell className="pl-4">
                   <span className="flex flex-col"><span className="font-medium">{r.participantName}</span><span className="text-xs text-muted-foreground">{r.institution}</span></span>
                 </TableCell>
-                <TableCell className="hidden max-w-64 truncate text-sm text-muted-foreground md:table-cell">{events.find((e) => e.id === r.eventId)?.title}</TableCell>
+                <TableCell className="hidden max-w-64 truncate text-sm text-muted-foreground md:table-cell">{titleOf(r.eventId)}</TableCell>
                 <TableCell className="text-sm">{categoryLabels[r.category]}</TableCell>
                 <TableCell><RegistrationStatusBadge status={r.status} /></TableCell>
-                <TableCell className="pr-4 text-sm">{r.attended ? <span className="font-medium text-primary">Présent · {r.attendedAt}</span> : <span className="text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="pr-4 text-sm">{r.attended ? <span className="font-medium text-primary">Présent · {r.attendedAt ? new Date(r.attendedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span> : <span className="text-muted-foreground">—</span>}</TableCell>
               </TableRow>
             ))}
           </TableBody>

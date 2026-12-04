@@ -108,6 +108,7 @@ export async function permissionsFor(auth: AuthContext | null, ev: EventWithAll)
     isPresident: member?.role === 'PRESIDENT',
     isCommitteeMember: !!member,
     canManageAttendance: ev.status === 'APPROVED' && (manage || hasRole(auth, 'ATS_AGENT')),
+    canGiveOpinion: ['PENDING_N2', 'PENDING_N3'].includes(ev.status) && opinionLevel(auth, ev) !== null,
   }
 }
 
@@ -549,6 +550,51 @@ route(
         href: `/manifestations/${ev.slug}`,
       })
     }
+    return respondEvent(auth, ev.id)
+  },
+)
+
+/** Avis consultatif : chef de département (N1) ou directeur du laboratoire porteur (N4). Ne change pas le statut. */
+export function opinionLevel(auth: AuthContext | null, ev: { laboratoryId: string | null; departmentId: string | null }) {
+  if (!auth) return null
+  if (auth.scopes.some((s) => s.role === 'LAB_DIRECTOR' && s.laboratoryId && s.laboratoryId === ev.laboratoryId)) return 'N4_LAB' as const
+  if (auth.scopes.some((s) => s.role === 'DEPARTMENT_HEAD' && s.departmentId && s.departmentId === ev.departmentId)) return 'N1_DEPARTMENT' as const
+  return null
+}
+
+route(
+  eventsRouter,
+  '/events',
+  {
+    method: 'post',
+    path: '/:id/opinions',
+    tags: ['M1 · Validation'],
+    summary: 'Avis consultatif du chef de département (N1) ou du directeur de laboratoire (N4), versé au dossier',
+    auth: true,
+    status: 201,
+    body: z.object({
+      opinion: z.enum(['favorable', 'reserve', 'defavorable']),
+      comment: z.string().trim().max(4000).optional().default(''),
+    }),
+  },
+  async ({ auth, params, body, req }) => {
+    const ev = await loadEventOr404(params.id)
+    const level = opinionLevel(auth, ev)
+    if (!level) throw forbidden('Seuls le chef du département et le directeur du laboratoire porteur peuvent émettre un avis.')
+    if (!['PENDING_N2', 'PENDING_N3'].includes(ev.status)) throw conflict('Un avis ne peut être émis que pendant le circuit de validation.')
+    if (body.opinion !== 'favorable' && body.comment.length < 10) throw badRequest('Un motif d’au moins 10 caractères est requis.')
+    const label = { favorable: 'Avis favorable', reserve: 'Avis favorable avec réserves', defavorable: 'Avis défavorable' }[body.opinion]
+    await prisma.eventValidation.create({
+      data: { eventId: ev.id, level, action: 'OPINION', fromStatus: ev.status, toStatus: ev.status, actorId: auth.user.id, comment: body.comment ? `${label} — ${body.comment}` : `${label}.` },
+    })
+    await audit({ actorId: auth.user.id, action: 'event.opinion', entity: 'event', entityId: ev.id, metadata: { level, opinion: body.opinion }, ip: req.ip })
+    await notify({
+      userId: ev.organizerId,
+      type: 'event.opinion',
+      title: `${label} — ${ev.title}`,
+      body: body.comment || `${label} versé au dossier.`,
+      href: `/espace/manifestations/${ev.id}`,
+    })
     return respondEvent(auth, ev.id)
   },
 )

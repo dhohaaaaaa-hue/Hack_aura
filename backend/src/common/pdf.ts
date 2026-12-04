@@ -30,7 +30,7 @@ export const fmtDate = (d: Date | string | null | undefined) =>
   d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Algiers' }) : '—'
 export const fmtDateTime = (d: Date | string | null | undefined) =>
   d ? new Date(d).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Africa/Algiers' }) : '—'
-export const fmtMoney = (n: number) => `${new Intl.NumberFormat('fr-FR').format(n).replace(/ | /g, ' ')} DA`
+export const fmtMoney = (n: number) => `${new Intl.NumberFormat('fr-FR').format(n).replace(/\u202f|\u00a0/g, ' ')} DA`
 export const fmtRange = (a: Date, b: Date) => (a.getTime() === b.getTime() ? fmtDate(a) : `du ${fmtDate(a)} au ${fmtDate(b)}`)
 
 type Doc = PDFKit.PDFDocument

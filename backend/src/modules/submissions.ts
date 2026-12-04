@@ -12,7 +12,6 @@ import { canManageEvent, loadEventOr404 } from '../common/permissions.js'
 import { prisma } from '../common/prisma.js'
 import {
   endOfDay,
-  isCfpOpen,
   recommendationFromUi,
   recommendationUi,
   serializeForAuthor,

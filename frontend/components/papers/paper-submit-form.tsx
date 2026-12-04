@@ -8,9 +8,12 @@ import { DemoNotice } from '@/components/shared/page-blocks'
 import { SimpleSelect } from '@/components/shared/simple-select'
 import { TagInput } from '@/components/shared/tag-input'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { errorMessage } from '@/lib/api'
+import { formatDate } from '@/lib/labels'
 import { useApp } from '@/lib/store'
 import type { PaperAuthor } from '@/lib/types'
 
@@ -21,8 +24,13 @@ export function PaperSubmitForm() {
   const router = useRouter()
   const params = useSearchParams()
   const { events, user, submitPaper } = useApp()
-  const open = events.filter((e) => e.status === 'validee')
-  const [eventId, setEventId] = useState(params.get('event') && open.some((e) => e.id === params.get('event')) ? params.get('event')! : '')
+  const open = events.filter((e) => e.status === 'validee' && e.cfp?.isOpen)
+  const requested = params.get('event')
+  const [chosen, setChosen] = useState('')
+  // L'identifiant ou le slug transmis par la page publique est retenu dès que la liste est chargée.
+  const eventId = chosen || open.find((e) => e.id === requested || e.slug === requested)?.id || ''
+  const setEventId = setChosen
+  const [anonymous, setAnonymous] = useState(false)
   const [track, setTrack] = useState('')
   const [title, setTitle] = useState('')
   const [abstract, setAbstract] = useState('')
@@ -34,6 +42,7 @@ export function PaperSubmitForm() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(false)
   const selected = open.find((e) => e.id === eventId)
+  const maxMb = selected?.cfp?.maxFileSizeMb ?? 10
 
   function updateAuthor(i: number, k: keyof PaperAuthor, v: string) {
     setAuthors((a) => a.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
@@ -44,23 +53,37 @@ export function PaperSubmitForm() {
     const err: Record<string, string> = {}
     if (!eventId) err.event = 'Choisissez la manifestation.'
     if (!track) err.track = 'Choisissez une thématique.'
-    if (title.trim().length < 15) err.title = 'Le titre doit contenir au moins 15 caractères.'
+    if (title.trim().length < 10) err.title = 'Le titre doit contenir au moins 10 caractères.'
     if (abstract.trim().length < 100) err.abstract = 'Le résumé doit contenir au moins 100 caractères.'
-    if (keywords.length < 3) err.keywords = 'Indiquez au moins 3 mots-clés.'
+    if (keywords.length < 3 || keywords.length > 8) err.keywords = 'Indiquez entre 3 et 8 mots-clés.'
     authors.forEach((a, i) => {
       if (!a.name.trim() || !a.affiliation.trim() || !/^\S+@\S+\.\S+$/.test(a.email)) err[`author-${i}`] = 'Nom, affiliation et e-mail valides requis.'
     })
     if (!file) err.file = 'Joignez le manuscrit au format PDF.'
+    else if (file.size > maxMb * 1024 * 1024) err.file = `Le fichier dépasse ${maxMb} Mo.`
+    if (!anonymous) err.anonymous = 'Confirmez que le manuscrit est anonymisé.'
     setErrors(err)
     if (Object.keys(err).length) {
       toast.error('Le formulaire contient des erreurs.')
       return
     }
     setLoading(true)
-    await new Promise((r) => setTimeout(r, 800))
-    const paper = submitPaper({ eventId, track, title: title.trim(), abstract: abstract.trim(), keywords, authors, fileName: file!.name })
-    toast.success('Communication soumise', { description: `Référence ${paper.code}. Un accusé de réception vous a été envoyé.` })
-    router.push(`/espace/soumissions/${paper.id}`)
+    const data = new FormData()
+    data.append('file', file!)
+    data.append('title', title.trim())
+    data.append('abstract', abstract.trim())
+    data.append('keywords', JSON.stringify(keywords))
+    data.append('authors', JSON.stringify(authors.map((a, i) => ({ ...a, isCorresponding: i === 0 }))))
+    data.append('themeId', track)
+    data.append('anonymityConfirmed', 'true')
+    try {
+      const paper = await submitPaper(eventId, data)
+      toast.success('Communication soumise', { description: `Référence ${paper.code}. Un accusé de réception vous a été envoyé.` })
+      router.push(`/espace/soumissions/${paper.id}`)
+    } catch (err) {
+      toast.error('Soumission refusée', { description: errorMessage(err) })
+      setLoading(false)
+    }
   }
 
   return (
@@ -74,7 +97,7 @@ export function PaperSubmitForm() {
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="track">Thématique</Label>
-            <SimpleSelect id="track" value={track} onChange={setTrack} invalid={!!errors.track} placeholder={selected ? 'Sélectionner…' : 'Choisissez d’abord la manifestation'} options={(selected?.themes ?? []).map((t) => ({ value: t, label: t }))} />
+            <SimpleSelect id="track" value={track} onChange={setTrack} invalid={!!errors.track} placeholder={selected ? 'Sélectionner…' : 'Choisissez d’abord la manifestation'} options={(selected?.themeOptions ?? []).map((t) => ({ value: t.id, label: t.name }))} />
             {errors.track && <p className="text-xs text-destructive">{errors.track}</p>}
           </div>
           <div className="flex flex-col gap-2 md:col-span-2">
@@ -133,7 +156,7 @@ export function PaperSubmitForm() {
             {file ? <FileCheck2 className="size-8 text-primary" aria-hidden /> : <FileUp className="size-8 text-muted-foreground" aria-hidden />}
             <span className="flex flex-col">
               <span className="text-sm font-medium">{file ? file.name : 'Sélectionner le fichier PDF'}</span>
-              <span className="text-xs text-muted-foreground">{file ? `${(file.size / 1024 / 1024).toFixed(2)} Mo` : 'Version anonymisée, 10 Mo maximum'}</span>
+              <span className="text-xs text-muted-foreground">{file ? `${(file.size / 1024 / 1024).toFixed(2)} Mo` : `Version anonymisée, ${maxMb} Mo maximum`}</span>
             </span>
             <input
               id="file"
@@ -144,13 +167,22 @@ export function PaperSubmitForm() {
                 const f = e.target.files?.[0]
                 if (!f) return
                 if (f.type !== 'application/pdf') return setErrors((x) => ({ ...x, file: 'Seuls les fichiers PDF sont acceptés.' }))
-                if (f.size > MAX_SIZE) return setErrors((x) => ({ ...x, file: 'Le fichier dépasse 10 Mo.' }))
-                setErrors(({ file: _omit, ...rest }) => rest)
+                if (f.size > Math.min(MAX_SIZE, maxMb * 1024 * 1024)) return setErrors((x) => ({ ...x, file: `Le fichier dépasse ${maxMb} Mo.` }))
+                setErrors((x) => {
+                  const rest = { ...x }
+                  delete rest.file
+                  return rest
+                })
                 setFile(f)
               }}
             />
           </label>
           {errors.file && <p className="text-xs text-destructive">{errors.file}</p>}
+          <label className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
+            <Checkbox checked={anonymous} onCheckedChange={(v) => setAnonymous(!!v)} aria-invalid={!!errors.anonymous} className="mt-0.5" />
+            <span>Je certifie que le manuscrit ne contient ni nom d’auteur, ni affiliation, ni remerciement permettant de nous identifier.</span>
+          </label>
+          {errors.anonymous && <p className="text-xs text-destructive">{errors.anonymous}</p>}
         </div>
 
         <div className="flex justify-end border-t pt-5">
@@ -166,11 +198,15 @@ export function PaperSubmitForm() {
           <h2 className="font-semibold">Consignes aux auteurs</h2>
           <ul className="flex flex-col gap-2 text-sm leading-relaxed text-muted-foreground">
             <li>Le manuscrit doit être <strong className="text-foreground">anonymisé</strong> : évaluation en double aveugle.</li>
-            <li>Format IEEE, 6 à 8 pages, en français ou en anglais.</li>
-            <li>Chaque communication est évaluée par au moins deux membres du comité scientifique.</li>
+            {selected?.cfp?.instructions ? <li>{selected.cfp.instructions}</li> : <li>Format IEEE, 6 à 8 pages, en français ou en anglais.</li>}
+            <li>
+              Chaque communication est évaluée par {selected?.cfp?.reviewersPerSubmission ?? 2} membres du comité scientifique, sans conflit d’intérêts avec les auteurs.
+            </li>
+            {selected?.cfp?.deadline && <li>Date limite : <strong className="text-foreground">{formatDate(selected.cfp.deadline)}</strong>.</li>}
           </ul>
         </div>
-        <DemoNotice>Le fichier n’est pas envoyé à un serveur : seul son nom est conservé localement.</DemoNotice>
+        {open.length === 0 && <DemoNotice label="Info">Aucun appel à communications n’est ouvert actuellement.</DemoNotice>}
+        <DemoNotice label="Info">Les métadonnées du PDF (auteur, sujet, mots-clés, XMP) sont effacées par le serveur avant transmission aux évaluateurs.</DemoNotice>
       </aside>
     </form>
   )

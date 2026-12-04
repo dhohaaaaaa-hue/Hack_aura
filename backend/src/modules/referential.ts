@@ -43,13 +43,15 @@ route(
   '/public',
   { method: 'get', path: '/stats', tags: ['M2 · Pages publiques'], summary: 'Chiffres clés de la plateforme (page d’accueil)', auth: false },
   async () => {
-    const [manifestations, participants, communications, laboratoires] = await Promise.all([
+    const [manifestations, participants, communications, laboratoires, types] = await Promise.all([
       prisma.event.count({ where: { status: 'APPROVED' } }),
       prisma.registration.count({ where: { status: { not: 'CANCELLED' } } }),
       prisma.submission.count({ where: { status: { not: 'WITHDRAWN' } } }),
       prisma.laboratory.count(),
+      prisma.event.groupBy({ by: ['type'], where: { status: 'APPROVED' }, _count: { _all: true } }),
     ])
-    return { manifestations, participants, communications, laboratoires }
+    const byType = Object.fromEntries(types.map((t) => [t.type, t._count._all]))
+    return { manifestations, participants, communications, laboratoires, byType }
   },
 )
 

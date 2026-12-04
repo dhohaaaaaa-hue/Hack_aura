@@ -1,31 +1,47 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
-import { ClipboardCheck, Gavel, UserPlus } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ClipboardCheck, Download, Gavel, Loader2, Sparkles, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, PageHeader } from '@/components/shared/page-blocks'
 import { SimpleSelect } from '@/components/shared/simple-select'
 import { PaperStatusBadge, ToneBadge } from '@/components/shared/status-badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
 import { formatDate, recommendationLabels } from '@/lib/labels'
 import { useApp } from '@/lib/store'
 import type { Paper, Recommendation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const reviewerPool = ['REV-03', 'REV-07', 'REV-09', 'REV-12', 'REV-15']
+interface Eligibility {
+  userId: string
+  name: string
+  institution: string
+  load: number
+  eligible: boolean
+  reason: string | null
+}
 
 export function ReviewerAssignments() {
   const { papers, user } = useApp()
-  const isPresident = user?.role === 'president_comite'
-  const list = isPresident ? papers.filter((p) => p.reviews.length > 0) : papers.filter((p) => p.assignedReviewers.includes('REV-07'))
+  const isPresident = user?.role === 'president_comite' || user?.role === 'organisateur'
+  // Évaluateur : la liste est restreinte par le serveur à ses affectations (vue anonymisée).
+  const list = isPresident ? papers.filter((p) => p.reviews.length > 0) : papers
+  const due = list.map((p) => p.assignment?.dueAt).filter(Boolean).sort()[0]
   return (
     <>
       <PageHeader
         title={isPresident ? 'Évaluations reçues' : 'Articles assignés'}
-        description={isPresident ? 'Rapports déposés par les évaluateurs du comité scientifique.' : 'Articles anonymisés à évaluer. Date limite de remise : 20 décembre 2026.'}
+        description={
+          isPresident
+            ? 'Rapports déposés par les évaluateurs du comité scientifique.'
+            : `Articles anonymisés à évaluer.${due ? ` Date limite de remise : ${formatDate(due)}.` : ''}`
+        }
       />
       {list.length === 0 ? (
         <EmptyState icon={ClipboardCheck} title="Aucun article" description="Aucun article ne vous est assigné pour le moment." />
@@ -43,7 +59,7 @@ export function ReviewerAssignments() {
             </TableHeader>
             <TableBody>
               {list.map((p) => {
-                const mine = p.reviews.find((r) => r.reviewerCode === 'REV-07')
+                const mine = p.reviews[0]
                 return (
                   <TableRow key={p.id}>
                     <TableCell className="pl-4 font-mono text-xs">{p.code}</TableCell>
@@ -81,9 +97,10 @@ export function ReviewerAssignments() {
 function DecisionDialog({ paper, onClose }: { paper: Paper; onClose: () => void }) {
   const { setFinalDecision } = useApp()
   const [decision, setDecision] = useState<Recommendation | ''>('')
-  const avg = paper.reviews.length
-    ? paper.reviews.reduce((s, r) => s + Object.values(r.scores).reduce((a, b) => a + b, 0) / 4, 0) / paper.reviews.length
-    : 0
+  const [comment, setComment] = useState('')
+  const [busy, setBusy] = useState(false)
+  const avg = paper.averageScore ?? 0
+  const canDecide = paper.status === 'en_evaluation' || paper.status === 'revise'
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-xl">
@@ -94,37 +111,78 @@ function DecisionDialog({ paper, onClose }: { paper: Paper; onClose: () => void 
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between rounded-lg bg-surface p-3 text-sm">
             <span className="text-muted-foreground">Note moyenne des évaluateurs</span>
-            <span className="font-heading text-lg font-bold text-primary">{avg ? avg.toFixed(2) : '–'} / 5</span>
+            <span className="font-heading text-lg font-bold text-primary">{avg ? avg.toFixed(2) : '–'} / 20</span>
           </div>
-          {paper.reviews.map((r) => (
-            <div key={r.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs">{r.reviewerCode}</span>
-                <span className="text-xs font-semibold">{recommendationLabels[r.recommendation]}</span>
+          <div className="flex max-h-64 flex-col gap-3 overflow-y-auto">
+            {paper.reviews.map((r) => (
+              <div key={r.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">
+                    {r.reviewerCode}
+                    {r.overallScore != null && <span className="ml-2 font-normal text-muted-foreground">{r.overallScore.toFixed(1)} / 20</span>}
+                  </span>
+                  <span className="text-xs font-semibold">{recommendationLabels[r.recommendation]}</span>
+                </div>
+                {r.generalAssessment && <p className="text-xs leading-relaxed">{r.generalAssessment}</p>}
+                {r.commentsCommittee && <p className="text-xs leading-relaxed text-muted-foreground"><strong className="text-brand-red">Confidentiel :</strong> {r.commentsCommittee}</p>}
               </div>
-              {r.commentsCommittee && <p className="text-xs leading-relaxed text-muted-foreground"><strong className="text-brand-red">Confidentiel :</strong> {r.commentsCommittee}</p>}
-            </div>
-          ))}
-          <SimpleSelect
-            value={decision}
-            onChange={(v) => setDecision(v as Recommendation)}
-            ariaLabel="Décision"
-            placeholder="Choisir la décision…"
-            options={(Object.keys(recommendationLabels) as Recommendation[]).map((r) => ({ value: r, label: recommendationLabels[r] }))}
-          />
+            ))}
+          </div>
+          {paper.decisions && paper.decisions.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Décision précédente : {recommendationLabels[paper.decisions[0].decision]} (v{paper.decisions[0].version}, {paper.decisions[0].by})
+            </p>
+          )}
+          {canDecide ? (
+            <>
+              <SimpleSelect
+                value={decision}
+                onChange={(v) => setDecision(v as Recommendation)}
+                ariaLabel="Décision"
+                placeholder="Choisir la décision…"
+                options={(Object.keys(recommendationLabels) as Recommendation[]).map((r) => ({ value: r, label: recommendationLabels[r] }))}
+              />
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="decision-comment">Message du comité aux auteurs (facultatif)</Label>
+                <Textarea id="decision-comment" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} />
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {paper.status === 'accepte_reserve' ? 'En attente de la version révisée de l’auteur.' : 'Décision déjà publiée.'}
+            </p>
+          )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Annuler</Button>
-          <Button
-            disabled={!decision}
-            onClick={() => {
-              setFinalDecision(paper.id, decision as Recommendation)
-              toast.success('Décision publiée', { description: `${paper.code} : ${recommendationLabels[decision as Recommendation]}` })
-              onClose()
-            }}
-          >
-            Publier la décision
-          </Button>
+          {paper.finalDecision && (
+            <Button
+              variant="ghost"
+              onClick={() => downloadFile(`/submissions/${paper.id}/report`, `rapport-${paper.code}.pdf`).catch((err) => toast.error(errorMessage(err)))}
+            >
+              <Download aria-hidden />
+              Rapport anonymisé
+            </Button>
+          )}
+          <Button variant="outline" onClick={onClose}>{canDecide ? 'Annuler' : 'Fermer'}</Button>
+          {canDecide && (
+            <Button
+              disabled={!decision || busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await setFinalDecision(paper.id, decision as Recommendation, comment.trim())
+                  toast.success('Décision publiée', { description: `${paper.code} : ${recommendationLabels[decision as Recommendation]} — l’auteur est notifié.` })
+                  onClose()
+                } catch (err) {
+                  toast.error('Décision refusée', { description: errorMessage(err) })
+                  setBusy(false)
+                }
+              }}
+            >
+              {busy && <Loader2 className="animate-spin" aria-hidden />}
+              Publier la décision
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -132,14 +190,82 @@ function DecisionDialog({ paper, onClose }: { paper: Paper; onClose: () => void 
 }
 
 export function CommitteeBoard() {
-  const { papers, assignReviewer } = useApp()
+  const { papers, events, assignReviewer, autoAssign, refreshPapers } = useApp()
   const [deciding, setDeciding] = useState<Paper | null>(null)
   const [pick, setPick] = useState<Record<string, string>>({})
-  const list = papers.filter((p) => p.eventId === 'evt-001')
+  const [eligible, setEligible] = useState<Record<string, Eligibility[]>>({})
+  const [autoBusy, setAutoBusy] = useState(false)
+  const eventIds = useMemo(() => [...new Set(papers.map((p) => p.eventId))], [papers])
+  const [chosen, setChosen] = useState('')
+  const eventId = chosen && eventIds.includes(chosen) ? chosen : eventIds[0] ?? ''
+  const event = events.find((e) => e.id === eventId)
+  const eventTitle = event?.title ?? papers.find((p) => p.eventId === eventId)?.eventTitle ?? ''
+  const list = papers.filter((p) => p.eventId === eventId)
+  const pending = list.filter((p) => p.status === 'soumis').length
+
+  async function loadEligible(paperId: string) {
+    if (eligible[paperId]) return
+    try {
+      const rows = await apiFetch<Eligibility[]>(`/submissions/${paperId}/eligible-evaluators`)
+      setEligible((s) => ({ ...s, [paperId]: rows }))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
+
+  async function runAuto() {
+    setAutoBusy(true)
+    try {
+      const res = await autoAssign(eventId)
+      if (res.warnings.length) toast.warning(`${res.created} affectation(s) créée(s)`, { description: res.warnings.map((w) => w.message).join(' ') })
+      else toast.success(`${res.created} affectation(s) créée(s)`, { description: 'Conflits d’intérêts exclus et charge équilibrée.' })
+      setEligible({})
+    } catch (err) {
+      toast.error('Affectation impossible', { description: errorMessage(err) })
+    } finally {
+      setAutoBusy(false)
+    }
+  }
+
+  async function removeAssignment(paper: Paper, assignmentId: string, label: string) {
+    try {
+      await apiFetch(`/submissions/${paper.id}/assignments/${assignmentId}`, { method: 'DELETE' })
+      toast.success(`${label} retiré de ${paper.code}`)
+      setEligible((s) => ({ ...s, [paper.id]: undefined as never }))
+      await refreshPapers()
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
 
   return (
     <>
-      <PageHeader title="Communications – CIIA 2027" description="Affectez les évaluateurs, consultez les rapports et publiez les décisions finales." />
+      <PageHeader
+        title={eventTitle ? `Communications – ${eventTitle}` : 'Communications'}
+        description="Affectez les évaluateurs, consultez les rapports et publiez les décisions finales."
+        actions={
+          <>
+            {eventIds.length > 1 && (
+              <SimpleSelect
+                value={eventId}
+                onChange={setChosen}
+                ariaLabel="Manifestation"
+                className="w-72"
+                options={eventIds.map((id) => ({ value: id, label: events.find((e) => e.id === id)?.title ?? papers.find((p) => p.eventId === id)?.eventTitle ?? id }))}
+              />
+            )}
+            {eventId && (
+              <Button className="h-10 px-4" disabled={autoBusy} onClick={runAuto}>
+                {autoBusy ? <Loader2 className="animate-spin" aria-hidden /> : <Sparkles aria-hidden />}
+                Affectation automatique{pending ? ` (${pending})` : ''}
+              </Button>
+            )}
+          </>
+        }
+      />
+      {list.length === 0 ? (
+        <EmptyState icon={ClipboardCheck} title="Aucune communication" description="Les soumissions des manifestations dont vous présidez le comité apparaîtront ici." />
+      ) : (
       <div className="rounded-xl border bg-card shadow-xs">
         <Table>
           <TableHeader>
@@ -157,47 +283,74 @@ export function CommitteeBoard() {
                 <TableCell className="pl-4 font-mono text-xs">{p.code}</TableCell>
                 <TableCell className="whitespace-normal">
                   <span className="line-clamp-1 font-medium">{p.title}</span>
-                  <span className="text-xs text-muted-foreground">{p.track} · reçu le {formatDate(p.submittedAt)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {p.track} · reçu le {formatDate(p.submittedAt)}
+                    {p.averageScore != null && ` · moyenne ${p.averageScore.toFixed(1)}/20`}
+                  </span>
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-col gap-2">
                     <div className="flex flex-wrap gap-1">
-                      {p.assignedReviewers.length ? p.assignedReviewers.map((r) => (
-                        <span key={r} className={cn('rounded px-1.5 py-0.5 font-mono text-[11px]', p.reviews.some((x) => x.reviewerCode === r) ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground')}>{r}</span>
+                      {p.assignmentsDetail?.length ? p.assignmentsDetail.filter((a) => a.status !== 'DECLINED').map((a) => (
+                        <span
+                          key={a.id}
+                          title={`${a.label} · ${a.evaluatorInstitution}${a.method === 'AUTO' ? ' · affectation automatique' : ' · affectation manuelle'}`}
+                          className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]', p.reviews.some((x) => x.reviewerCode === a.label) ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground')}
+                        >
+                          {a.evaluatorName}
+                          {!p.reviews.some((x) => x.reviewerCode === a.label) && !p.finalDecision && (
+                            <button type="button" aria-label={`Retirer ${a.evaluatorName}`} onClick={() => removeAssignment(p, a.id, a.evaluatorName)} className="rounded hover:text-destructive">
+                              <X className="size-3" />
+                            </button>
+                          )}
+                        </span>
                       )) : <span className="text-xs text-brand-red">Aucun</span>}
                     </div>
                     {!p.finalDecision && (
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1" onPointerEnter={() => loadEligible(p.id)} onFocus={() => loadEligible(p.id)}>
                         <SimpleSelect
                           value={pick[p.id] ?? ''}
                           onChange={(v) => setPick((s) => ({ ...s, [p.id]: v }))}
                           ariaLabel={`Évaluateur pour ${p.code}`}
                           placeholder="Évaluateur…"
-                          className="h-8 w-32"
-                          options={reviewerPool.filter((r) => !p.assignedReviewers.includes(r)).map((r) => ({ value: r, label: r }))}
+                          className="h-8 w-44"
+                          options={(eligible[p.id] ?? [])
+                            .filter((r) => r.eligible)
+                            .map((r) => ({ value: r.userId, label: `${r.name} (${r.load})` }))}
                         />
                         <Button
                           size="icon"
                           variant="outline"
                           disabled={!pick[p.id]}
                           aria-label="Affecter"
-                          onClick={() => {
-                            assignReviewer(p.id, pick[p.id])
-                            toast.success(`${pick[p.id]} affecté à ${p.code}`)
-                            setPick((s) => ({ ...s, [p.id]: '' }))
+                          onClick={async () => {
+                            const who = eligible[p.id]?.find((r) => r.userId === pick[p.id])?.name ?? 'Évaluateur'
+                            try {
+                              await assignReviewer(p.id, pick[p.id])
+                              toast.success(`${who} affecté(e) à ${p.code}`)
+                              setPick((s) => ({ ...s, [p.id]: '' }))
+                              setEligible((s) => ({ ...s, [p.id]: undefined as never }))
+                            } catch (err) {
+                              toast.error('Affectation refusée', { description: errorMessage(err) })
+                            }
                           }}
                         >
                           <UserPlus />
                         </Button>
                       </div>
                     )}
+                    {eligible[p.id]?.some((r) => !r.eligible && r.reason && r.reason !== 'déjà assigné') && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Exclus : {eligible[p.id].filter((r) => !r.eligible && r.reason && r.reason !== 'déjà assigné').map((r) => `${r.name} (${r.reason})`).join(', ')}
+                      </p>
+                    )}
                   </div>
                 </TableCell>
                 <TableCell><PaperStatusBadge status={p.status} /></TableCell>
                 <TableCell className="pr-4 text-right">
-                  <Button variant={p.finalDecision ? 'outline' : 'default'} className="h-8 px-3" disabled={p.reviews.length === 0 && !p.finalDecision} onClick={() => setDeciding(p)}>
+                  <Button variant={p.finalDecision && p.status !== 'revise' ? 'outline' : 'default'} className="h-8 px-3" disabled={p.reviews.length === 0 && !p.finalDecision} onClick={() => setDeciding(p)}>
                     <Gavel aria-hidden />
-                    {p.finalDecision ? 'Revoir' : 'Décider'}
+                    {p.finalDecision && p.status !== 'revise' ? 'Revoir' : 'Décider'}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -205,6 +358,7 @@ export function CommitteeBoard() {
           </TableBody>
         </Table>
       </div>
+      )}
       {deciding && <DecisionDialog paper={deciding} onClose={() => setDeciding(null)} />}
     </>
   )

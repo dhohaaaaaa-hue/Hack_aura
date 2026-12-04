@@ -1,56 +1,110 @@
 /**
- * Typed service layer prepared for a future PHP/MySQL (or other) REST backend.
- * While NEXT_PUBLIC_API_URL is unset, every function resolves against local mock data
- * (demo mode). Once a backend exists, set the variable and the same signatures are used.
+ * Client HTTP de l'API R6 (backend Express + PostgreSQL).
+ * Les appels passent par `/api` (réécrit par Next.js vers BACKEND_URL), avec le cookie de session httpOnly.
+ * Aucune donnée sensible n'est stockée côté navigateur : le rôle et les droits sont toujours recalculés par le serveur.
  */
-import { certificates, events, papers, registrations } from './mock-data'
-import type { Paper, Registration, Review, ScientificEvent } from './types'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL
-export const isDemoMode = !API_URL
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '/api'
 
-async function request<T>(path: string, init?: RequestInit, fallback?: () => T): Promise<T> {
-  if (isDemoMode && fallback) {
-    await new Promise((r) => setTimeout(r, 250))
-    return fallback()
+export class ApiError extends Error {
+  status: number
+  code: string
+  details?: unknown
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.details = details
   }
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-    credentials: 'include',
-  })
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`)
-  return res.json() as Promise<T>
 }
 
-export const api = {
-  events: {
-    list: () => request<ScientificEvent[]>('/events', undefined, () => events),
-    get: (id: string) => request<ScientificEvent | undefined>(`/events/${id}`, undefined, () => events.find((e) => e.id === id)),
-    create: (body: Partial<ScientificEvent>) =>
-      request<ScientificEvent>('/events', { method: 'POST', body: JSON.stringify(body) }, () => body as ScientificEvent),
-    decide: (id: string, body: { decision: 'valider' | 'refuser' | 'corriger'; comment: string }) =>
-      request<{ ok: true }>(`/events/${id}/decisions`, { method: 'POST', body: JSON.stringify(body) }, () => ({ ok: true })),
-  },
-  papers: {
-    list: (eventId?: string) =>
-      request<Paper[]>(`/papers${eventId ? `?event=${eventId}` : ''}`, undefined, () =>
-        eventId ? papers.filter((p) => p.eventId === eventId) : papers,
-      ),
-    submit: (body: FormData) => request<Paper>('/papers', { method: 'POST', body, headers: {} }, () => papers[0]),
-    review: (paperId: string, body: Omit<Review, 'id'>) =>
-      request<{ ok: true }>(`/papers/${paperId}/reviews`, { method: 'POST', body: JSON.stringify(body) }, () => ({ ok: true })),
-  },
-  registrations: {
-    list: () => request<Registration[]>('/registrations', undefined, () => registrations),
-    pay: (id: string) => request<{ ok: true }>(`/registrations/${id}/payment`, { method: 'POST' }, () => ({ ok: true })),
-    checkIn: (qrCode: string) =>
-      request<{ ok: boolean }>('/attendance', { method: 'POST', body: JSON.stringify({ qrCode }) }, () => ({ ok: true })),
-  },
-  certificates: {
-    verify: (code: string) =>
-      request<(typeof certificates)[number] | null>(`/certificates/${encodeURIComponent(code)}`, undefined, () =>
-        certificates.find((c) => c.code.toUpperCase() === code.trim().toUpperCase()) ?? null,
-      ),
-  },
+type Query = Record<string, string | number | boolean | undefined | null>
+
+function withQuery(path: string, query?: Query) {
+  if (!query) return path
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+  const s = qs.toString()
+  return s ? `${path}${path.includes('?') ? '&' : '?'}${s}` : path
+}
+
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  body?: unknown
+  query?: Query
+  headers?: Record<string, string>
+  signal?: AbortSignal
+}
+
+export async function apiFetch<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')
+  const isForm = typeof FormData !== 'undefined' && opts.body instanceof FormData
+  const headers: Record<string, string> = { Accept: 'application/json', 'X-R6-Client': 'web', ...opts.headers }
+  if (opts.body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${withQuery(path, opts.query)}`, {
+      method,
+      headers,
+      credentials: 'include',
+      body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
+      signal: opts.signal,
+    })
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err
+    throw new ApiError(0, 'NETWORK', 'Serveur injoignable. Vérifiez votre connexion ou réessayez dans un instant.')
+  }
+  if (res.status === 204) return undefined as T
+  const type = res.headers.get('content-type') ?? ''
+  const data = type.includes('application/json') ? await res.json().catch(() => null) : null
+  if (!res.ok) {
+    const e = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error
+    throw new ApiError(res.status, e?.code ?? 'HTTP_' + res.status, e?.message ?? `Erreur ${res.status}`, e?.details)
+  }
+  return data as T
+}
+
+/** Message lisible pour un toast, y compris le premier champ invalide renvoyé par Zod. */
+export function errorMessage(err: unknown, fallback = 'Une erreur est survenue.') {
+  if (err instanceof ApiError) {
+    const details = err.details as { issues?: Array<{ path?: string; message?: string }> } | Array<{ message?: string }> | undefined
+    const issues = Array.isArray(details) ? details : details?.issues
+    if (err.code === 'VALIDATION_ERROR' && issues?.length && issues[0].message) return issues[0].message
+    return err.message
+  }
+  if (err instanceof Error && err.message) return err.message
+  return fallback
+}
+
+/** URL d'un fichier servi par l'API (PDF, CSV) — téléchargé avec le cookie de session. */
+export function fileUrl(path: string, query?: Query) {
+  return `${API_BASE}${withQuery(path, query)}`
+}
+
+/** Télécharge un fichier protégé (cookie + en-tête) puis déclenche l'enregistrement côté navigateur. */
+export async function downloadFile(path: string, fallbackName: string, opts: { query?: Query; headers?: Record<string, string> } = {}) {
+  const res = await fetch(fileUrl(path, opts.query), { credentials: 'include', headers: { 'X-R6-Client': 'web', ...opts.headers } })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new ApiError(res.status, data?.error?.code ?? 'HTTP_' + res.status, data?.error?.message ?? `Téléchargement impossible (${res.status}).`)
+  }
+  const blob = await res.blob()
+  const cd = res.headers.get('content-disposition') ?? ''
+  const name = decodeURIComponent(cd.match(/filename\*=UTF-8''([^;]+)/)?.[1] ?? cd.match(/filename="?([^";]+)"?/)?.[1] ?? fallbackName)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 5000)
+}
+
+export interface Paged<T> {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+  pages: number
 }

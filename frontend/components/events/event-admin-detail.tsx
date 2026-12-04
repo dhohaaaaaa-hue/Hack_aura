@@ -1,9 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { CheckCircle2, ClipboardList, FileText, Globe, Paperclip, Pencil, Send, ThumbsUp, XCircle } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { CheckCircle2, ClipboardList, FilePlus2, FileText, Globe, Loader2, MessageSquareText, Paperclip, Pencil, Send, Upload, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { DecisionButtons } from './decision-panel'
+import { EventManagement } from './event-management'
+import { Skeleton } from '@/components/ui/skeleton'
+import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
+import type { ScientificEvent } from '@/lib/types'
+import { useApi } from '@/lib/use-api'
 import { EmptyState, PageHeader, SectionCard } from '@/components/shared/page-blocks'
 import { EventStatusBadge } from '@/components/shared/status-badge'
 import { WorkflowTracker } from '@/components/shared/workflow-tracker'
@@ -12,17 +18,68 @@ import { formatDate, formatDateRange, formatDZD } from '@/lib/labels'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
-const actionIcon = { Soumission: Send, Validation: CheckCircle2, Refus: XCircle, 'Demande de correction': ClipboardList, Modification: Pencil }
+const actionIcon: Record<string, typeof Send> = {
+  Soumission: Send,
+  Validation: CheckCircle2,
+  Refus: XCircle,
+  'Demande de correction': ClipboardList,
+  Modification: Pencil,
+  Création: FilePlus2,
+  Avis: MessageSquareText,
+}
 
 export function EventAdminDetail({ id }: { id: string }) {
-  const { events, user, saveEvent } = useApp()
-  const event = events.find((e) => e.id === id)
+  const { events, refreshEvents } = useApp()
+  const { data: event, loading, error, reload } = useApi<ScientificEvent>(`/events/${id}`, { deps: [events] })
+  const [submitting, setSubmitting] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  if (loading && !event)
+    return (
+      <div className="flex flex-col gap-4" aria-busy="true">
+        <Skeleton className="h-10 w-2/3" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-72 w-full" />
+      </div>
+    )
 
   if (!event)
-    return <EmptyState icon={FileText} title="Manifestation introuvable" description="Elle a peut-être été supprimée ou l’identifiant est incorrect." />
+    return <EmptyState icon={FileText} title="Manifestation introuvable" description={error ?? 'Elle a peut-être été supprimée ou l’identifiant est incorrect.'} />
 
-  const isOrganizer = user?.role === 'organisateur'
-  const editable = isOrganizer && (event.status === 'brouillon' || event.status === 'a_corriger')
+  const perms = event.permissions ?? {}
+  const editable = !!perms.canSubmit
+  const ev = event
+
+  async function submit() {
+    setSubmitting(true)
+    try {
+      await apiFetch(`/events/${ev.id}/submit`, { method: 'POST' })
+      toast.success('Dossier transmis au Décanat', { description: 'Statut : En attente de validation N2.' })
+      await refreshEvents()
+    } catch (err) {
+      toast.error('Transmission impossible', { description: errorMessage(err) })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function upload(files: FileList | null) {
+    if (!files?.length) return
+    const form = new FormData()
+    for (const f of Array.from(files)) form.append('files', f)
+    setUploading(true)
+    try {
+      await apiFetch(`/events/${ev.id}/documents`, { body: form })
+      toast.success('Document(s) ajouté(s) au dossier')
+      await reload()
+    } catch (err) {
+      toast.error('Téléversement refusé', { description: errorMessage(err) })
+    } finally {
+      setUploading(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
 
   return (
     <>
@@ -32,33 +89,21 @@ export function EventAdminDetail({ id }: { id: string }) {
         actions={
           <>
             {event.status === 'validee' && (
-              <Link href={`/manifestations/${event.id}`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>
+              <Link href={`/manifestations/${event.slug}`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>
                 <Globe aria-hidden />
                 Page publique
               </Link>
             )}
-            {editable && (
-              <>
-                <Link href={`/espace/manifestations/${event.id}/modifier`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>
-                  <Pencil aria-hidden />
-                  Modifier
-                </Link>
-                <Button
-                  className="h-10 px-4"
-                  onClick={() => {
-                    saveEvent(event, true)
-                    toast.success('Dossier transmis au Décanat', { description: 'Statut : En attente de validation N2.' })
-                  }}
-                >
-                  <Send aria-hidden />
-                  {event.status === 'a_corriger' ? 'Renvoyer après corrections' : 'Soumettre pour validation'}
-                </Button>
-              </>
+            {perms.canEdit && (
+              <Link href={`/espace/manifestations/${event.id}/modifier`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>
+                <Pencil aria-hidden />
+                Modifier
+              </Link>
             )}
-            {user?.role === 'directeur_labo' && event.status === 'attente_n2' && (
-              <Button variant="outline" className="h-10 px-4" onClick={() => toast.success('Avis favorable transmis au Doyen')}>
-                <ThumbsUp aria-hidden />
-                Émettre un avis favorable
+            {editable && (
+              <Button className="h-10 px-4" disabled={submitting} onClick={submit}>
+                {submitting ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
+                {event.status === 'a_corriger' || event.status === 'refusee' ? 'Renvoyer après corrections' : 'Soumettre pour validation'}
               </Button>
             )}
           </>
@@ -86,6 +131,8 @@ export function EventAdminDetail({ id }: { id: string }) {
               ['Lieu', event.location],
               ['Date limite de soumission', formatDate(event.submissionDeadline)],
               ['Budget prévisionnel', formatDZD(event.budget)],
+              ...(event.budgetAllocated != null ? [['Budget alloué (N3)', formatDZD(event.budgetAllocated)]] : []),
+              ...(event.budgetCode ? [['Code budgétaire', event.budgetCode]] : []),
             ].map(([k, v]) => (
               <div key={k} className="flex flex-col gap-1">
                 <dt className="text-xs font-medium text-muted-foreground">{k}</dt>
@@ -120,7 +167,7 @@ export function EventAdminDetail({ id }: { id: string }) {
             ) : (
               <ol className="flex flex-col gap-5">
                 {[...event.history].reverse().map((h, i, arr) => {
-                  const Icon = actionIcon[h.action]
+                  const Icon = actionIcon[h.action] ?? CheckCircle2
                   const negative = h.action === 'Refus' || h.action === 'Demande de correction'
                   return (
                     <li key={h.id} className="relative flex gap-3">
@@ -130,7 +177,10 @@ export function EventAdminDetail({ id }: { id: string }) {
                       </span>
                       <div className="flex flex-col gap-0.5">
                         <p className="text-sm font-semibold">{h.action} · <span className="font-normal text-muted-foreground">{h.level}</span></p>
-                        <p className="text-xs text-muted-foreground">{h.actor} — {formatDate(h.date)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {h.actor} — {h.timestamp ? new Date(h.timestamp).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : formatDate(h.date)}
+                        </p>
+                        {h.budgetCode && <p className="text-xs text-muted-foreground">Budget alloué : {formatDZD(h.budgetAllocated ?? 0)} · code {h.budgetCode}</p>}
                         {h.comment && <p className="mt-1 rounded-md bg-surface p-2 text-sm leading-relaxed">{h.comment}</p>}
                       </div>
                     </li>
@@ -139,14 +189,39 @@ export function EventAdminDetail({ id }: { id: string }) {
               </ol>
             )}
           </SectionCard>
-          <SectionCard title="Documents justificatifs">
-            {event.documents.length ? (
+          <SectionCard
+            title="Documents justificatifs"
+            actions={
+              perms.canEdit && (
+                <>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                    className="sr-only"
+                    id="event-docs"
+                    onChange={(e) => upload(e.target.files)}
+                  />
+                  <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileInput.current?.click()}>
+                    {uploading ? <Loader2 className="animate-spin" aria-hidden /> : <Upload aria-hidden />}
+                    Ajouter
+                  </Button>
+                </>
+              )
+            }
+          >
+            {event.attachments?.length ? (
               <ul className="flex flex-col divide-y">
-                {event.documents.map((d) => (
-                  <li key={d} className="flex items-center gap-3 py-2 text-sm">
+                {event.attachments.map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 py-2 text-sm">
                     <Paperclip className="size-4 text-muted-foreground" aria-hidden />
-                    <span className="flex-1 truncate">{d}</span>
-                    <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => toast.info('Téléchargement simulé', { description: d })}>
+                    <span className="flex-1 truncate">{d.name}</span>
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-primary hover:underline"
+                      onClick={() => downloadFile(`/events/${event.id}/documents/${d.id}`, d.name).catch((err) => toast.error(errorMessage(err)))}
+                    >
                       Télécharger
                     </button>
                   </li>
@@ -158,6 +233,8 @@ export function EventAdminDetail({ id }: { id: string }) {
           </SectionCard>
         </div>
       </div>
+
+      <EventManagement event={event} onChange={reload} />
     </>
   )
 }
