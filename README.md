@@ -11,6 +11,20 @@ Plateforme de gestion des manifestations scientifiques de l’Université Badji 
 
 Le frontend appelle l’API sur le même domaine (`/api/*`, réécrit par Next vers le backend) : aucun secret ni identifiant de base n’est présent côté navigateur.
 
+## Démarrage sans Docker (Linux : Node.js 22, pnpm, PostgreSQL 16)
+
+```bash
+./scripts/setup-local.sh     # une fois : crée la base r6, installe, migre, charge la démo
+./scripts/dev.sh             # lance l'API, le site et le tableau de bord (Ctrl+C pour arrêter)
+```
+
+- Plateforme : http://localhost:3000 — tableau de bord : http://localhost:3000/dashboard
+- API et documentation Swagger : http://localhost:4000/api/docs
+- `./scripts/setup-local.sh --reset` recharge le jeu de démonstration. Avec une base existante, passez `DATABASE_URL=postgresql://…` au script.
+- Sans serveur SMTP, les e-mails sont seulement journalisés dans la console de l'API (les notifications restent visibles dans l'application).
+
+La correspondance complète entre le cahier des charges (PDF) et le code est dans [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
+
 ## Démarrage rapide (Docker)
 
 ```bash
@@ -183,7 +197,8 @@ Le tableau de bord du président (CO-06 : avancement, notes, relance des évalua
 - Contrôle d’accès côté serveur sur chaque route (rôle actif de la session, rattachement à la faculté, au laboratoire ou au comité). Le rôle envoyé par le navigateur n’est jamais pris en compte sans vérification.
 - Validation de toutes les entrées avec Zod ; erreurs normalisées `{ error: { code, message, details } }`.
 - Limitation des tentatives de connexion échouées (10 par IP sur 15 minutes, configurable) et des demandes de réinitialisation (5 par IP sur 15 minutes) ; réponse identique que le compte existe ou non.
-- Fichiers stockés hors du dossier public, servis après contrôle d’accès ; PDF vérifiés (signature `%PDF-`) et anonymisés pour les évaluateurs.
+- Fichiers stockés hors du dossier public ; les manuscrits sont servis par **URL signée (HMAC) et temporaire (5 min)** émise après contrôle d’accès (`GET /api/submissions/{id}/file-url` puis `/api/files/{jeton}`) ; le jeton ne contient ni chemin ni identité. PDF vérifiés (signature `%PDF-`) et anonymisés pour les évaluateurs (l’URL d’un évaluateur pointe vers la copie anonymisée).
+- Page publique : réponses anonymes en cache 30 s (pic d’inscriptions), jamais celles d’un utilisateur connecté.
 - Paiement : aucun numéro de carte stocké (seuls les 4 derniers chiffres simulés), clé d’idempotence contre les doubles débits.
 - Accès sans compte par jeton aléatoire, dont seul le hachage est conservé.
 - Vérification publique des documents : titulaire masqué (« Lina H. »), aucune adresse ni établissement exposés.
@@ -194,7 +209,7 @@ Le tableau de bord du président (CO-06 : avancement, notes, relance des évalua
 
 | Commande | Dossier | Contenu |
 |---|---|---|
-| `npm test` | `backend/` | 83 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
+| `npm test` | `backend/` | 89 tests (Vitest + Supertest) dont le scénario du jury et les critères d’acceptation du CDC (`test/requirements.test.ts`), sur une base `r6_test` dédiée |
 | `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/`, `dashboard/` | ESLint (config Next), TypeScript, build de production |
 | `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |

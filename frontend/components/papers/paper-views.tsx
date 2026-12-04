@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
+import { apiFetch, downloadFile, downloadSigned, errorMessage } from '@/lib/api'
 import { useApi } from '@/lib/use-api'
 import { EmptyState, PageHeader, SectionCard } from '@/components/shared/page-blocks'
 import { PaperStatusBadge, ToneBadge } from '@/components/shared/status-badge'
@@ -93,6 +93,7 @@ export function SubmissionDetail({ id }: { id: string }) {
   const event = events.find((e) => e.id === p.eventId)
   const steps = trackingSteps(p)
   const dl = (path: string, name: string) => downloadFile(path, name).catch((err) => toast.error('Téléchargement impossible', { description: errorMessage(err) }))
+  const dlSigned = (path: string, name: string) => downloadSigned(path, name).catch((err) => toast.error('Téléchargement impossible', { description: errorMessage(err) }))
 
   async function withdraw() {
     try {
@@ -111,7 +112,7 @@ export function SubmissionDetail({ id }: { id: string }) {
         description={`${p.code} · ${p.eventTitle ?? event?.title ?? ''}${p.version && p.version > 1 ? ` · version ${p.version}` : ''}`}
         actions={
           <>
-            <Button variant="outline" className="h-10 px-4" onClick={() => dl(`/submissions/${p.id}/file`, p.fileName || `${p.code}.pdf`)}>
+            <Button variant="outline" className="h-10 px-4" onClick={() => dlSigned(`/submissions/${p.id}/file-url`, p.fileName || `${p.code}.pdf`)}>
               <Download aria-hidden />
               Manuscrit
             </Button>

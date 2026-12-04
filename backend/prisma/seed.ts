@@ -763,7 +763,7 @@ async function main() {
     await prisma.generatedDocument.create({ data: { kind: 'EVALUATION_REPORT', verificationCode: `RAP-2026-JSI${i + 1}${code(4)}`, eventId: jsi.id, submissionId: s.id } })
   }
 
-  // ───────── Inscriptions : 30 participants CIIA 2027 (3 catégories) ─────────
+  // ───────── Inscriptions : 30 participants CIIA 2027 (3 catégories, CDC § 6) — 24 ici + 6 étudiants à matricule plus bas ─────────
   console.log('→ Inscriptions et paiements simulés…')
   const firstNames = ['Amine', 'Sarah', 'Karim', 'Lina', 'Mehdi', 'Nour', 'Riad', 'Ines', 'Yanis', 'Asma', 'Bilal', 'Hiba', 'Sofiane', 'Rania', 'Adel', 'Meriem', 'Hamza', 'Chaima', 'Nassim', 'Dounia', 'Fares', 'Selma', 'Ilyes', 'Amira', 'Zakaria', 'Kenza', 'Anis', 'Wafa', 'Oussama', 'Lydia']
   const lastNames = ['Benali', 'Touati', 'Bouchareb', 'Haddad', 'Saidani', 'Boudjemaa', 'Khelil', 'Meziane', 'Amrani', 'Chabane', 'Belkacem', 'Rahmani', 'Ferhat', 'Guerfi', 'Lounis']
@@ -805,7 +805,7 @@ async function main() {
     await prisma.registration.update({ where: { id: regId }, data: { status: 'CONFIRMED', confirmedAt: new Date() } })
     await ensureDocuments(regId, eventId, ['RECEIPT', 'BADGE'])
   }
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 24; i++) {
     const cat = cats[i % 3]
     const first = firstNames[i]
     const last = lastNames[i % lastNames.length]
@@ -813,8 +813,8 @@ async function main() {
     // Quelques tarifs négociés (−200 / +100 DA)
     const delta = i % 5 === 1 ? -200 : i % 5 === 2 ? 100 : 0
     const reg = await register(ciia.id, 'ciia-2027', first, last, email, pick(institutions), cat, ciiaFees[cat], undefined, undefined, delta)
-    if (i < 22) await settlePaid(reg.id, ciia.id, ciiaFees[cat] + delta, pick(['CIB', 'EDAHABIA', 'SATIM'] as const), i % 7 === 3)
-    else if (i < 26) {
+    if (i < 18) await settlePaid(reg.id, ciia.id, ciiaFees[cat] + delta, pick(['CIB', 'EDAHABIA', 'SATIM'] as const), i % 7 === 3)
+    else if (i < 21) {
       await prisma.paymentTransaction.create({ data: { registrationId: reg.id, reference: `TX-2026-${code(10)}`, idempotencyKey: `seed-${reg.id}-f`, provider: 'CIB', amount: ciiaFees[cat] + delta, status: 'FAILED', failureReason: 'Transaction refusée par la banque émettrice', cardLast4: '0002', completedAt: new Date() } })
     }
   }

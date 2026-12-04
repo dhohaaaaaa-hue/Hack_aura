@@ -1,6 +1,6 @@
 # Suivi du développement — Plateforme R6
 
-Dernière mise à jour : 4 décembre 2026 (phase 10). Branche de travail : `r6-platform`.
+Dernière mise à jour : 4 décembre 2026 (phase 11). Branche de travail : `claude/project-thread-9i2hkm`.
 
 Règle de ce fichier : un résultat n’est noté « réussi » que si la commande a réellement été exécutée.
 
@@ -17,6 +17,7 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 7 | Scénario du jury dans le navigateur, Docker Compose + MailHog, README, documentation | Terminé (PR à relire) |
 | 8 | Site public en français, anglais et arabe (RTL) : accueil, agenda, fiche, inscription, paiement, vérification | Terminé |
 | 9 | Évolutions demandées le 4 décembre : comptes en base et connexion par matricule, laboratoire « Autre », tarif négocié, badge unique, attestation après la fin, suppression des notes | Terminé (PR à relire) |
+| 11 | Audit complet contre le PDF (`docs/REQUIREMENTS.md`), URL signées et temporaires pour les manuscrits, cache de la page publique, installation sans Docker (`scripts/setup-local.sh`, `scripts/dev.sh`), jeu de démo à 30 inscrits CIIA, tests des critères d’acceptation restants | Terminé (PR à relire) |
 | 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire), confronté au PDF du cahier des charges |
 
 ## Vérifications exécutées (4 décembre 2026)
@@ -36,6 +37,17 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | Scénario du jury après la phase 8 | `node e2e/jury-scenario.mjs http://localhost:3000` | 24/24 étapes |
 | Captures FR / EN / AR (bureau et mobile, 5 pages publiques) | Playwright | Aucune erreur JavaScript, aucun débordement horizontal ; mise en page RTL vérifiée |
 | Captures avant/après du frontend | Playwright, 37 pages, 10 profils, bureau et mobile | Aucune erreur JavaScript ; design d’origine conservé |
+
+## Phase 11 — vérifications exécutées (4 décembre 2026)
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Installation sans Docker sur une base vide | `./scripts/setup-local.sh` puis `--reset` | Réussi (base créée, migrations, démo, dépendances) |
+| Tests backend | `cd backend && npm test` | 89/89 réussis (dont `test/requirements.test.ts` : refus N2 motivé, URL signée, webhook rejoué, date limite, cache public) |
+| Lint et typage backend | `npm run lint`, `npx tsc --noEmit` | 0 erreur |
+| Lint et typage frontend | `pnpm lint`, `pnpm typecheck` | 0 erreur |
+| Scénario du jury dans Chromium (serveurs lancés par `./scripts/dev.sh`) | `node e2e/jury-scenario.mjs http://localhost:3000` | 24/24 étapes |
+| URL signée à travers le site (port 3000) | curl : connexion évaluateur, `file-url`, téléchargement, lien altéré | PDF anonymisé `…-anonyme-v1.pdf`, `no-store` ; lien altéré : 404 |
 
 ## Phase 10 — vérifications exécutées (4 décembre 2026)
 

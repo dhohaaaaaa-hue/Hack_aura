@@ -83,7 +83,20 @@ export function fileUrl(path: string, query?: Query) {
 
 /** Télécharge un fichier protégé (cookie + en-tête) puis déclenche l'enregistrement côté navigateur. */
 export async function downloadFile(path: string, fallbackName: string, opts: { query?: Query; headers?: Record<string, string> } = {}) {
-  const res = await fetch(fileUrl(path, opts.query), { credentials: 'include', headers: { 'X-R6-Client': 'web', ...opts.headers } })
+  await downloadFrom(fileUrl(path, opts.query), fallbackName, { credentials: 'include', headers: { 'X-R6-Client': 'web', ...opts.headers } })
+}
+
+/**
+ * Téléchargement par URL signée et temporaire : l'API vérifie les droits et renvoie `{ url }`
+ * (valable quelques minutes), puis le fichier est récupéré à cette adresse, sans session.
+ */
+export async function downloadSigned(path: string, fallbackName: string, opts: { query?: Query } = {}) {
+  const { url } = await apiFetch<{ url: string }>(path, { query: opts.query })
+  await downloadFrom(url, fallbackName, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+}
+
+async function downloadFrom(href: string, fallbackName: string, init: RequestInit) {
+  const res = await fetch(href, init)
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     throw new ApiError(res.status, data?.error?.code ?? 'HTTP_' + res.status, data?.error?.message ?? `Téléchargement impossible (${res.status}).`)

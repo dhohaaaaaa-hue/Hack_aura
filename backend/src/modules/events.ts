@@ -1,5 +1,6 @@
 import { assertFeeBounds } from '../common/pricing.js'
 import { Router } from 'express'
+import type { Response } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
 import { fullName, hasRole, requireRole, type AuthContext } from '../common/auth.js'
@@ -130,6 +131,16 @@ export async function respondEvent(auth: AuthContext | null, id: string) {
 
 // ─────────────────────────── M2 — Pages publiques ───────────────────────────
 
+/**
+ * CDC § 7 (performance) : la page publique doit tenir un pic d'inscriptions. Les réponses aux
+ * visiteurs anonymes sont mises en cache 30 s (navigateur, proxy, CDN) ; jamais celles d'un
+ * utilisateur connecté (elles contiennent ses droits), ni les 404.
+ */
+function publicCache(res: Response, auth: AuthContext | null) {
+  res.setHeader('Vary', 'Cookie')
+  res.setHeader('Cache-Control', auth ? 'private, no-store' : 'public, max-age=30, stale-while-revalidate=120')
+}
+
 route(
   eventsRouter,
   '/public/events',
@@ -145,7 +156,8 @@ route(
       cfpOpen: z.enum(['true', 'false']).optional(),
     }),
   },
-  async ({ query }) => {
+  async ({ query, auth, res }) => {
+    publicCache(res, auth)
     const where: Prisma.EventWhereInput = { status: 'APPROVED' }
     if (query.q) where.OR = [{ title: { contains: query.q, mode: 'insensitive' } }, { description: { contains: query.q, mode: 'insensitive' } }]
     if (query.type) where.type = (eventTypeFromLabel[query.type] ?? query.type) as EventType
@@ -169,9 +181,10 @@ route(
     summary: 'Page publique d’une manifestation (identifiant ou slug) — uniquement si validée N3',
     auth: false,
   },
-  async ({ params, auth }) => {
+  async ({ params, auth, res }) => {
     const ev = await prisma.event.findFirst({ where: { OR: [{ id: params.id }, { slug: params.id }], status: 'APPROVED' }, include: eventInclude })
     if (!ev) throw notFound('Cette manifestation n’existe pas ou n’est pas encore publiée.')
+    publicCache(res, auth)
     return serializeEvent(ev, { admin: false, permissions: await permissionsFor(auth, ev) })
   },
 )

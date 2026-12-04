@@ -51,3 +51,46 @@ export function contentDisposition(filename: string, inline = false) {
   const safe = filename.replace(/[^\w.\- ]+/g, '_')
   return `${inline ? 'inline' : 'attachment'}; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(filename)}`
 }
+
+// ─────────── URL signées et temporaires (CDC § 7, confidentialité) ───────────
+//
+// Les manuscrits sont servis par une URL signée (HMAC-SHA256) qui expire après quelques minutes.
+// Le jeton ne contient ni chemin de stockage ni identité : uniquement l'identifiant du fichier
+// stocké, le nom de téléchargement et l'échéance. Le droit d'accès est vérifié au moment où l'URL
+// est émise ; l'évaluateur ne reçoit qu'une URL vers la copie anonymisée.
+
+export const SIGNED_URL_TTL_SECONDS = 300
+
+const signingKey = () => crypto.createHash('sha256').update(`${config.jwtSecret}:signed-files`).digest()
+
+function sign(payload: string) {
+  return crypto.createHmac('sha256', signingKey()).update(payload).digest('base64url')
+}
+
+export function signFileToken(fileId: string, downloadName: string, ttlSeconds = SIGNED_URL_TTL_SECONDS, now = Date.now()) {
+  const exp = Math.floor(now / 1000) + ttlSeconds
+  const payload = Buffer.from(JSON.stringify({ f: fileId, n: downloadName, e: exp })).toString('base64url')
+  return { token: `${payload}.${sign(payload)}`, expiresAt: new Date(exp * 1000) }
+}
+
+/** Vérifie la signature (comparaison à temps constant) et l'échéance. Renvoie null si invalide ou expiré. */
+export function verifyFileToken(token: string, now = Date.now()): { fileId: string; name: string } | null {
+  const [payload, sig] = token.split('.')
+  if (!payload || !sig) return null
+  const expected = Buffer.from(sign(payload))
+  const given = Buffer.from(sig)
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { f?: unknown; n?: unknown; e?: unknown }
+    if (typeof data.f !== 'string' || typeof data.n !== 'string' || typeof data.e !== 'number') return null
+    if (data.e * 1000 < now) return null
+    return { fileId: data.f, name: data.n }
+  } catch {
+    return null
+  }
+}
+
+export function signedFileUrl(fileId: string, downloadName: string) {
+  const { token, expiresAt } = signFileToken(fileId, downloadName)
+  return { url: `/api/files/${token}`, expiresAt: expiresAt.toISOString(), expiresInSeconds: SIGNED_URL_TTL_SECONDS }
+}
