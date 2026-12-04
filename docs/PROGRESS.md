@@ -5,7 +5,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | Phase | Contenu | État |
 |---|---|---|
 | 1 | Fondations : schéma complet de la base, authentification, RBAC, journal, validation, erreurs, OpenAPI, mises en page, comptes de démo, installation sans Docker | Terminé |
-| 2 | M1 création et validation N2/N3, comité scientifique | À faire |
+| 2 | M1 création et validation N2/N3, comité scientifique | Terminé |
 | 3 | M2 page publique | À faire |
 | 4 | M3 appel à communications et évaluation en double aveugle | À faire |
 | 5 | M4 inscriptions et paiement simulé | À faire |
@@ -20,3 +20,17 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | `cd web && npm run lint && npm run typecheck` | 0 erreur |
 | `./scripts/setup.sh` | Réussi |
 | Connexion du doyen dans Chromium (1280 px et 360 px) | Réussi, pas de débordement horizontal, aucune erreur JavaScript |
+
+## Phase 2 — M1 : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| EV-01 formulaire validé en temps réel, brouillon | `api/test/m1-events.test.ts` (erreurs par champ, brouillon A2) ; Chromium : message affiché à la saisie, brouillon enregistré |
+| Seuls A2 et N4 proposent | test : A1, A3, N2, externe → 403 |
+| EV-02 N2 puis N3, avis motivé, budget alloué, code budgétaire généré | test complet du circuit (refus N2 motivé → correction → avis favorable → budget N3, code `R6-AAAA-FAC-XXXX`) ; Chromium : doyen puis rectorat (écran 360 px) |
+| Un refus renvoie le dossier avec le motif | test : statut « refusé », motif visible, modification et nouvelle soumission possibles, organisateur notifié |
+| Timeline horodatée + journal | test : 3 décisions horodatées avec leur auteur, actions dans `ActivityLog` |
+| EV-03 comité interne/externe, président/évaluateur, invitation | test : un seul président, invitation d’une personne inconnue, activation du compte, rôle « évaluateur » par événement ; Chromium : l’invité active son accès et voit l’événement |
+| N1 lecture seule de son département | test |
+
+`cd api && npm test` : 24/24.

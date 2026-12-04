@@ -8,6 +8,8 @@ import { errorHandler, notFound } from './lib/errors.js'
 import { openApiDocument } from './lib/http.js'
 import { authRouter } from './modules/auth.js'
 import { referentialRouter } from './modules/referential.js'
+import { eventsRouter } from './modules/events.js'
+import { committeeRouter } from './modules/committee.js'
 
 export function createApp() {
   const app = express()
@@ -27,7 +29,7 @@ export function createApp() {
 
   const api = Router()
   api.use(authenticate, csrfGuard)
-  for (const r of [authRouter, referentialRouter]) api.use(r)
+  for (const r of [authRouter, referentialRouter, eventsRouter, committeeRouter]) api.use(r)
   api.use((_req, _res, next) => next(notFound('Route inconnue.')))
   app.use('/api', api)
   app.use(errorHandler)
