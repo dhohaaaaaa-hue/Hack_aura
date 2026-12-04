@@ -1,0 +1,16 @@
+{
+  "name": "R6 Manifestations scientifiques (UBMA)",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 4, "memory": "8gb" },
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [3000, 8025],
+  "portsAttributes": {
+    "3000": { "label": "Site R6 + tableau de bord (/dashboard)", "onAutoForward": "openBrowser" },
+    "8025": { "label": "E-mails (MailHog)", "onAutoForward": "silent" },
+    "4000": { "label": "API", "onAutoForward": "ignore" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}
