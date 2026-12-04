@@ -1,0 +1,522 @@
+// R6 — Manifestations scientifiques. Modèle de données (CDC v6, § 6), PostgreSQL 16.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Référentiel ─────────────
+
+model Institution {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  city      String?
+  isHost    Boolean    @default(false) // université organisatrice
+  users     User[]
+  faculties Faculty[]
+}
+
+model Faculty {
+  id            String       @id @default(cuid())
+  name          String       @unique
+  institutionId String
+  institution   Institution  @relation(fields: [institutionId], references: [id])
+  departments   Department[]
+  users         User[]
+  events        Event[]
+}
+
+model Department {
+  id           String       @id @default(cuid())
+  name         String       @unique
+  facultyId    String
+  faculty      Faculty      @relation(fields: [facultyId], references: [id])
+  laboratories Laboratory[]
+  users        User[]
+  events       Event[]
+}
+
+model Laboratory {
+  id           String     @id @default(cuid())
+  name         String     @unique
+  code         String     @unique
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+  users        User[]
+  events       Event[]
+}
+
+// ───────────── Comptes et sécurité ─────────────
+
+/// Profils du CDC § 3. Les rôles « évaluateur », « président » et « auteur » sont attribués par événement.
+enum Profile {
+  A1_STUDENT
+  A2_TEACHER
+  A3_ATS
+  N1_DEPARTMENT
+  N2_FACULTY
+  N3_RECTORATE
+  N4_LAB_DIRECTOR
+  EXTERNAL
+  ADMIN
+}
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  passwordHash  String?
+  firstName     String
+  lastName      String
+  profile       Profile
+  institutionId String
+  institution   Institution  @relation(fields: [institutionId], references: [id])
+  facultyId     String?
+  faculty       Faculty?     @relation(fields: [facultyId], references: [id])
+  departmentId  String?
+  department    Department?  @relation(fields: [departmentId], references: [id])
+  laboratoryId  String?
+  laboratory    Laboratory?  @relation(fields: [laboratoryId], references: [id])
+  active        Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+
+  sessions      Session[]
+  invitations   Invitation[]
+  organized     Event[]           @relation("Organizer")
+  validations   Validation[]
+  committee     CommitteeMember[]
+  submissions   Submission[]
+  assignments   Assignment[]
+  registrations Registration[]
+  checkIns      Registration[]    @relation("CheckedInBy")
+  notifications Notification[]
+  logs          ActivityLog[]
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+}
+
+/// Invitation d'un membre externe du comité : lien à usage unique pour définir son mot de passe.
+model Invitation {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+/// Journal horodaté (CDC § 7 sécurité) : validations, décisions, paiements, présences…
+model ActivityLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  entity    String
+  entityId  String
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email     String
+  subject   String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+// ───────────── M1 / M2 — Événement et validation ─────────────
+
+enum EventType {
+  NATIONAL_CONFERENCE
+  INTERNATIONAL_CONFERENCE
+  STUDY_DAY
+  WORKSHOP
+  SEMINAR
+}
+
+enum EventStatus {
+  DRAFT
+  PENDING_N2
+  PENDING_N3
+  APPROVED
+  REJECTED
+}
+
+model Event {
+  id               String      @id @default(cuid())
+  slug             String      @unique
+  type             EventType
+  title            String
+  titleEn          String?
+  description      String
+  descriptionEn    String?
+  objectives       String
+  resources        String      @default("") // ressources demandées (salle, matériel…) examinées par N2
+  location         String
+  startDate        DateTime    @db.Date
+  endDate          DateTime    @db.Date
+  budgetEstimated  Decimal     @db.Decimal(12, 2)
+  budgetAllocated  Decimal?    @db.Decimal(12, 2)
+  budgetCode       String?     @unique
+  status           EventStatus @default(DRAFT)
+  rejectionReason  String?
+  organizerId      String
+  organizer        User        @relation("Organizer", fields: [organizerId], references: [id])
+  laboratoryId     String?
+  laboratory       Laboratory? @relation(fields: [laboratoryId], references: [id])
+  departmentId     String?
+  department       Department? @relation(fields: [departmentId], references: [id])
+  facultyId        String
+  faculty          Faculty     @relation(fields: [facultyId], references: [id])
+
+  // Appel à communications (CO-01)
+  cfpOpen                 Boolean   @default(false)
+  submissionFormat        String    @default("Article complet en PDF anonymisé, 6 à 10 pages.")
+  submissionDeadline      DateTime?
+  reviewDeadline          DateTime?
+  notificationDate        DateTime? @db.Date
+  registrationDeadline    DateTime? @db.Date
+  reviewersPerSubmission  Int       @default(2)
+  program                 String    @default("")
+
+  // M6 — hébergement en résidence universitaire (IN-07, bonus)
+  accommodationQuota      Int       @default(0)
+  accommodationInfo       String    @default("")
+
+  submittedAt DateTime?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  validations   Validation[]
+  themes        Theme[]
+  fees          Fee[]
+  committee     CommitteeMember[]
+  criteria      Criterion[]
+  submissions   Submission[]
+  registrations Registration[]
+  documents     Document[]
+  accommodations Accommodation[]
+  proceedings   Proceedings?
+}
+
+enum ValidationLevel {
+  N2
+  N3
+}
+
+enum Decision {
+  APPROVED
+  REJECTED
+}
+
+model Validation {
+  id              String          @id @default(cuid())
+  eventId         String
+  event           Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  level           ValidationLevel
+  decision        Decision
+  opinion         String
+  scientificValue Int?            // N2 : intérêt scientifique (1 à 5)
+  resourcesNote   String?         // N2 : avis sur les ressources
+  budgetAllocated Decimal?        @db.Decimal(12, 2)
+  budgetCode      String?
+  actorId         String
+  actor           User            @relation(fields: [actorId], references: [id])
+  createdAt       DateTime        @default(now())
+}
+
+model Theme {
+  id          String       @id @default(cuid())
+  eventId     String
+  event       Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name        String
+  position    Int          @default(0)
+  submissions Submission[]
+
+  @@unique([eventId, name])
+}
+
+enum Category {
+  PRESENTER
+  ATTENDEE
+  STUDENT
+}
+
+model Fee {
+  id       String   @id @default(cuid())
+  eventId  String
+  event    Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  category Category
+  amount   Decimal  @db.Decimal(10, 2)
+
+  @@unique([eventId, category])
+}
+
+enum CommitteeRole {
+  PRESIDENT
+  EVALUATOR
+}
+
+model CommitteeMember {
+  id         String        @id @default(cuid())
+  eventId    String
+  event      Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User          @relation(fields: [userId], references: [id])
+  role       CommitteeRole
+  isExternal Boolean
+  createdAt  DateTime      @default(now())
+
+  @@unique([eventId, userId])
+}
+
+model Criterion {
+  id      String  @id @default(cuid())
+  eventId String
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  label   String
+  weight  Int
+  position Int    @default(0)
+  scores  Score[]
+}
+
+// ───────────── M3 — Soumissions et évaluation ─────────────
+
+enum SubmissionStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ACCEPTED
+  REJECTED
+  MINOR_REVISION
+}
+
+model Submission {
+  id            String           @id @default(cuid())
+  number        String           @unique
+  eventId       String
+  event         Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  themeId       String
+  theme         Theme            @relation(fields: [themeId], references: [id])
+  submitterId   String
+  submitter     User             @relation(fields: [submitterId], references: [id])
+  title         String
+  abstract      String
+  keywords      String[]
+  version       Int              @default(1)
+  status        SubmissionStatus @default(SUBMITTED)
+  decisionNote  String?
+  decidedAt     DateTime?
+  finalKey      String?          // version finale (M7, PO-01), déposée après acceptation
+  finalName     String?
+  finalAt       DateTime?
+  createdAt     DateTime         @default(now())
+  authors       SubmissionAuthor[]
+  files         SubmissionFile[]
+  assignments   Assignment[]
+}
+
+model SubmissionAuthor {
+  id            String     @id @default(cuid())
+  submissionId  String
+  submission    Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  position      Int
+  fullName      String
+  email         String
+  affiliation   String
+  institutionId String?
+}
+
+/// Chaque version garde l'original (auteur, comité) et une copie anonymisée (évaluateurs).
+model SubmissionFile {
+  id           String     @id @default(cuid())
+  submissionId String
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  version      Int
+  originalKey  String
+  originalName String
+  anonymousKey String
+  size         Int
+  createdAt    DateTime   @default(now())
+
+  @@unique([submissionId, version])
+}
+
+enum AssignmentStatus {
+  ASSIGNED
+  DONE
+}
+
+model Assignment {
+  id           String           @id @default(cuid())
+  submissionId String
+  submission   Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  evaluatorId  String
+  evaluator    User             @relation(fields: [evaluatorId], references: [id])
+  label        String           // « Évaluateur A » : seul nom visible par l'auteur
+  status       AssignmentStatus @default(ASSIGNED)
+  dueAt        DateTime?
+  remindedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  evaluation   Evaluation?
+
+  @@unique([submissionId, evaluatorId])
+}
+
+model Evaluation {
+  id                String     @id @default(cuid())
+  assignmentId      String     @unique
+  assignment        Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  total             Decimal    @db.Decimal(5, 2) // note globale sur 20, calculée
+  recommendation    SubmissionStatus
+  commentToAuthors  String
+  commentToCommittee String    @default("")
+  submittedAt       DateTime   @default(now())
+  scores            Score[]
+}
+
+model Score {
+  id           String     @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  criterionId  String
+  criterion    Criterion  @relation(fields: [criterionId], references: [id])
+  value        Int        // 0 à 5
+
+  @@unique([evaluationId, criterionId])
+}
+
+// ───────────── M4 / M5 — Inscriptions, paiement, documents ─────────────
+
+enum RegistrationStatus {
+  PENDING_PAYMENT
+  PAID
+}
+
+model Registration {
+  id              String             @id @default(cuid())
+  reference       String             @unique
+  eventId         String
+  event           Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId          String?
+  user            User?              @relation(fields: [userId], references: [id])
+  firstName       String
+  lastName        String
+  email           String
+  institution     String
+  category        Category
+  amount          Decimal            @db.Decimal(10, 2)
+  status          RegistrationStatus @default(PENDING_PAYMENT)
+  accessTokenHash String             @unique // accès sans compte (participant externe)
+  qrToken         String             @unique
+  checkedInAt     DateTime?
+  checkedInById   String?
+  checkedInBy     User?              @relation("CheckedInBy", fields: [checkedInById], references: [id])
+  paidAt          DateTime?
+  createdAt       DateTime           @default(now())
+  transactions    Transaction[]
+  documents       Document[]
+  accommodation   Accommodation?
+
+  @@unique([eventId, email])
+}
+
+enum Provider {
+  CIB
+  EDAHABIA
+  SATIM
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+/// Tentative de paiement sur la passerelle simulée. Aucune donnée de carte n'est stockée (4 derniers chiffres seulement).
+model Transaction {
+  id             String            @id @default(cuid())
+  reference      String            @unique
+  idempotencyKey String            @unique
+  registrationId String
+  registration   Registration      @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  provider       Provider
+  amount         Decimal           @db.Decimal(10, 2)
+  status         TransactionStatus @default(PENDING)
+  failureReason  String?
+  cardLast4      String?
+  webhookCount   Int               @default(0)
+  createdAt      DateTime          @default(now())
+  completedAt    DateTime?
+}
+
+enum DocumentKind {
+  RECEIPT
+  BADGE
+  CERTIFICATE
+}
+
+model Document {
+  id               String       @id @default(cuid())
+  kind             DocumentKind
+  eventId          String
+  event            Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationId   String
+  registration     Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  verificationCode String       @unique
+  createdAt        DateTime     @default(now())
+
+  @@unique([kind, registrationId])
+}
+
+// ───────────── Bonus : M6 hébergement, M7 post-événement ─────────────
+
+/// Place réservée en résidence universitaire : une par inscription, dans la limite du quota de l'événement.
+model Accommodation {
+  id             String       @id @default(cuid())
+  eventId        String
+  event          Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationId String       @unique
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  nights         Int
+  createdAt      DateTime     @default(now())
+}
+
+/// Livre d'actes généré, archivé dans BIB et transmis à ASJP (API simulées).
+model Proceedings {
+  id          String    @id @default(cuid())
+  eventId     String    @unique
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  storageKey  String
+  pages       Int
+  papers      Int
+  isbn        String
+  generatedAt DateTime  @default(now())
+  bibId       String?
+  bibCitation String?
+  bibAt       DateTime?
+  asjpId      String?
+  doi         String?
+  asjpAt      DateTime?
+  reportSentAt DateTime?
+}

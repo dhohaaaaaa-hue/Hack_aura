@@ -1,0 +1,39 @@
+@import 'tailwindcss';
+
+/* Couleurs vérifiées pour un contraste WCAG AA sur fond clair. */
+@theme {
+  --color-brand-50: #eef6f8;
+  --color-brand-100: #d5e9ee;
+  --color-brand-600: #0f5f73;
+  --color-brand-700: #0b4b5c;
+  --color-brand-800: #083947;
+  --color-accent-500: #c98a1a;
+  --color-ink: #14212b;
+  --color-muted: #4b5b66;
+  --color-line: #d9e1e6;
+  --color-surface: #f6f8f9;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', sans-serif;
+}
+
+html {
+  color: var(--color-ink);
+  background: #fff;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent-500);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+}
+.skip-link:focus {
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  background: #fff;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+}

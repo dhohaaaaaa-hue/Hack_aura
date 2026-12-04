@@ -1,6 +1,0 @@
-node_modules
-dist
-storage
-storage-test
-.env
-*.log
