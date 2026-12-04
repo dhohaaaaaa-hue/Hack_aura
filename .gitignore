@@ -2,24 +2,12 @@ node_modules/
 .env
 .env.local
 *.log
-*.tar.gz
 .DS_Store
-# backend
-backend/dist/
-backend/storage/
-backend/storage-test/
-backend/src/generated/
-# frontend
-frontend/.next/
-frontend/out/
-frontend/next-env.d.ts
+api/src/generated/
+api/storage/
+api/storage-test/
+web/.next/
+web/next-env.d.ts
+web/AGENTS.md
 *.tsbuildinfo
-# tests e2e
-e2e/test-results/
-e2e/playwright-report/
 e2e/out/
-e2e/node_modules/
-
-# fichiers générés par `next dev`
-frontend/AGENTS.md
-dashboard/AGENTS.md
