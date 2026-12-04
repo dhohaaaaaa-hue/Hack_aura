@@ -21,3 +21,10 @@ export function randomCode(n: number) {
 }
 
 export const fullName = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`
+
+/** Jour calendaire à Alger (UTC+1, sans heure d'été). */
+export const algiersDay = (d: Date) => new Date(d.getTime() + 3600_000).toISOString().slice(0, 10)
+/** Contrôle des badges : pendant les jours de l'événement (heure d'Alger). */
+export const isEventDay = (ev: { startDate: Date; endDate: Date }, now = new Date()) => algiersDay(now) >= day(ev.startDate)! && algiersDay(now) <= day(ev.endDate)!
+/** Attestations : après le dernier jour de l'événement. */
+export const isEventOver = (ev: { endDate: Date }, now = new Date()) => algiersDay(now) > day(ev.endDate)!

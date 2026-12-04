@@ -149,7 +149,7 @@ function EventPageInner() {
             </Card>
             <CommitteePanel ev={ev} onChange={setEv} />
             {p?.manage && ev.status === 'APPROVED' && <CfpPanel ev={ev} onSaved={() => api<EventDto>(`/events/${id}`).then(setEv)} />}
-            {p?.registrations && ev.status === 'APPROVED' && <RegistrationsPanel eventId={ev.id} slug={ev.slug} />}
+            {p?.registrations && ev.status === 'APPROVED' && <RegistrationsPanel eventId={ev.id} slug={ev.slug} canIssue={p.issueCertificates} />}
           </div>
           <Card title="Suivi de la validation">
             <EventTimeline ev={ev} />

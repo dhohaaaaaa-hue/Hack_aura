@@ -40,6 +40,15 @@ Mot de passe commun : **`demo1234`** (liste cliquable sur la page de connexion).
 | Étudiant (A1) | `etudiant@univ-annaba.dz` |
 | Administrateur | `admin@univ-annaba.dz` |
 
+## Données de démonstration
+
+- **CIIA** (conférence internationale, dans 75 jours) : appel à communications ouvert, 4 thèmes, comité de 6 membres dont 2 externes, 12 soumissions de 3 établissements, 30 inscriptions (8 présentateurs, 14 auditeurs, 8 étudiants ; 24 payées, 6 en attente).
+- **Journée d’étude Cybersécurité** (aujourd’hui) : pour essayer le scan des badges avec le compte ATS. L’étudiant de démo y est inscrit et payé, mais pas encore pointé.
+- **Séminaire Méthodes numériques** (il y a 20 jours) : 6 présents, attestations disponibles (l’organisatrice peut délivrer les 2 restantes).
+- Dossiers en attente N2, en attente N3, refusé et brouillon pour le circuit de validation.
+
+Paiement simulé : seules les cartes de test affichées sur la passerelle sont acceptées (`4242 4242 4242 4242` succès, `4000 0000 0000 0002` refus, `4000 0000 0000 0119` pas de réponse). Le scan par la caméra du navigateur demande HTTPS (ou `localhost`) ; sinon, l’appareil photo du téléphone ouvre directement le lien contenu dans le QR Code.
+
 ## Sécurité
 
 - Session par cookie `httpOnly` / `SameSite=Lax` (jeton aléatoire, seul son hachage est en base), révocable ; mots de passe bcrypt.
@@ -47,6 +56,10 @@ Mot de passe commun : **`demo1234`** (liste cliquable sur la page de connexion).
 - En-tête `X-R6-Client` obligatoire sur les requêtes qui modifient (CSRF), limitation des tentatives de connexion, Helmet.
 - Validation Zod de toutes les entrées, erreurs au format `{ error: { code, message, details } }`.
 - Journal horodaté (`ActivityLog`) de chaque action sensible.
+- Manuscrits servis par URL signée et temporaire (5 min) ; copie anonymisée (métadonnées PDF supprimées) pour les évaluateurs.
+- Paiement : webhook signé HMAC et idempotent, clé d’idempotence par essai, aucune donnée de carte conservée (4 derniers chiffres seulement).
+- Participant sans compte : clé personnelle dans le lien reçu par e-mail, seule son empreinte est stockée.
+- Reçus, badges et attestations portent un code et un QR Code vérifiables sur `/verification`.
 
 ## Tests
 

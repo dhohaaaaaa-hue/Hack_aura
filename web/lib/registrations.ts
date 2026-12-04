@@ -30,6 +30,9 @@ export interface RegistrationDto {
   createdAt: string
   checkedInAt: string | null
   receipt: { verificationCode: string; issuedAt: string } | null
+  badgeAvailable: boolean
+  certificateAvailable: boolean
+  eventOver: boolean
   transactions: TransactionDto[]
   relation: 'owner' | 'staff'
 }

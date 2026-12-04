@@ -45,7 +45,7 @@ export interface EventDto {
     publishedAt: string | null
     validations: Array<{ level: 'N2' | 'N3'; decision: 'APPROVED' | 'REJECTED'; opinion: string; scientificValue: number | null; resourcesNote: string | null; budgetAllocated: number | null; budgetCode: string | null; actor: string; at: string }>
   }
-  permissions?: { manage: boolean; edit: boolean; submit: boolean; validateN2: boolean; validateN3: boolean; registrations: boolean }
+  permissions?: { manage: boolean; edit: boolean; submit: boolean; validateN2: boolean; validateN3: boolean; registrations: boolean; issueCertificates: boolean }
 }
 
 export const EVENT_TYPES = [

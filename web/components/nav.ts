@@ -16,6 +16,7 @@ export const NAV: NavItem[] = [
   { href: '/espace/inscriptions', label: 'Mes inscriptions', show: () => true },
   { href: '/espace/evaluations', label: 'Mes évaluations', show: (me) => hasEventRole(me, 'EVALUATOR') },
   { href: '/espace/comite', label: 'Comité scientifique', show: (me) => hasEventRole(me, 'PRESIDENT') || me.permissions.canPropose },
+  { href: '/espace/accueil', label: 'Accueil des participants', show: (me) => me.permissions.scanBadges || me.permissions.canPropose },
   { href: '/espace/journal', label: 'Journal des actions', show: (me) => ['N2_FACULTY', 'N3_RECTORATE', 'ADMIN'].includes(me.profile) },
   { href: '/espace/notifications', label: 'Notifications', show: () => true },
 ]

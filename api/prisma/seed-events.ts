@@ -147,7 +147,7 @@ export async function seedDemoEvents(ctx: any) {
       submittedAt: daysFromNow(-10),
       organizerId: users.organizer.id,
       themes: themes(['Robotique', 'Didactique']),
-      fees: fees(2000, 1000, 0),
+      fees: fees(2000, 1000, 500),
       validations: { create: [{ level: 'N2', decision: 'REJECTED', opinion: 'Budget disproportionné pour une journée d’étude ; merci de le réduire et de préciser les intervenants.', actorId: users.dean.id, createdAt: daysFromNow(-8) }] },
     },
   })
@@ -176,6 +176,7 @@ export async function seedDemoEvents(ctx: any) {
   await prisma.activityLog.createMany({ data: logs })
   await seedSubmissions(ctx, ciia.id)
   await seedRegistrations(ctx, ciia.id)
+  await seedAttendanceEvents(ctx, base, fees, themes)
   return { ciia }
 }
 
@@ -335,4 +336,111 @@ async function seedRegistrations(ctx: any, eventId: string) {
       await prisma.document.create({ data: { kind: 'RECEIPT', eventId, registrationId: reg.id, verificationCode: randomCode(12), createdAt: paidAt } })
     }
   }
+}
+
+// ───────── M5 : un événement aujourd'hui (scan des badges) et un événement passé (attestations) ─────────
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function seedAttendanceEvents(ctx: any, base: any, fees: any, themes: any) {
+  const { users } = ctx
+  const approved = (n2: string, n3: string, budget: number, code: string, at: number) => ({
+    create: [
+      { level: 'N2' as const, decision: 'APPROVED' as const, opinion: n2, scientificValue: 4, actorId: users.dean.id, createdAt: daysFromNow(at) },
+      { level: 'N3' as const, decision: 'APPROVED' as const, opinion: n3, budgetAllocated: budget, budgetCode: code, actorId: users.rectorate.id, createdAt: daysFromNow(at + 3) },
+    ],
+  })
+  const today = daysFromNow(0)
+  const y = today.getUTCFullYear()
+  const live = await prisma.event.create({
+    data: {
+      ...base,
+      slug: `cybersecurite-${y}`,
+      type: 'STUDY_DAY',
+      title: 'Journée d’étude — Cybersécurité des systèmes d’information universitaires',
+      description: 'Une journée pour faire le point sur les menaces qui visent les universités (hameçonnage, rançongiciels, fuites de données) et partager des pratiques de protection adaptées aux établissements.',
+      objectives: 'Sensibiliser les personnels ; partager des retours d’expérience ; proposer une feuille de route.',
+      resources: 'Salle des conférences de la faculté (150 places).',
+      location: 'Salle des conférences, Faculté des sciences de l’ingénieur, Sidi Amar',
+      startDate: today,
+      endDate: today,
+      budgetEstimated: 300_000,
+      budgetAllocated: 250_000,
+      budgetCode: `R6-${y}-FSI-CYBR`,
+      status: 'APPROVED',
+      submittedAt: daysFromNow(-40),
+      publishedAt: daysFromNow(-33),
+      organizerId: users.organizer.id,
+      registrationDeadline: today,
+      themes: themes(['Menaces et incidents', 'Protection des données', 'Sensibilisation']),
+      fees: fees(2000, 1000, 500),
+      validations: approved('Thème prioritaire pour la faculté.', 'Budget accordé.', 250_000, `R6-${y}-FSI-CYBR`, -36),
+    },
+  })
+  const pastStart = daysFromNow(-20)
+  const past = await prisma.event.create({
+    data: {
+      ...base,
+      slug: `methodes-numeriques-${pastStart.getUTCFullYear()}`,
+      type: 'SEMINAR',
+      title: 'Séminaire — Méthodes numériques pour l’ingénierie',
+      description: 'Séminaire de deux jours consacré aux méthodes des éléments finis, à l’optimisation et au calcul haute performance appliqués aux problèmes d’ingénierie.',
+      objectives: 'Former les doctorants ; présenter les outils de calcul disponibles à l’université.',
+      resources: 'Amphithéâtre A, salle de travaux pratiques informatiques.',
+      location: 'Amphithéâtre A, campus Sidi Amar',
+      startDate: pastStart,
+      endDate: daysFromNow(-19),
+      budgetEstimated: 400_000,
+      budgetAllocated: 350_000,
+      budgetCode: `R6-${pastStart.getUTCFullYear()}-FSI-MNUM`,
+      status: 'APPROVED',
+      submittedAt: daysFromNow(-70),
+      publishedAt: daysFromNow(-60),
+      organizerId: users.organizer.id,
+      registrationDeadline: daysFromNow(-21),
+      themes: themes(['Éléments finis', 'Optimisation', 'Calcul haute performance']),
+      fees: fees(3000, 1500, 500),
+      validations: approved('Séminaire utile aux doctorants.', 'Budget accordé.', 350_000, `R6-${pastStart.getUTCFullYear()}-FSI-MNUM`, -66),
+    },
+  })
+  const ev = { live, past }
+  const reg = async (event: typeof live, p: { firstName: string; lastName: string; email: string; institution: string; userId?: string | null; category: Category }, o: { paid: boolean; checkedIn?: boolean; certificate?: boolean }) => {
+    const fee = await prisma.fee.findFirstOrThrow({ where: { eventId: event.id, category: p.category } })
+    const reference = `INS-${event.startDate.getUTCFullYear()}-${randomCode(6)}`
+    const paidAt = new Date(event.startDate.getTime() - 5 * 86400_000)
+    const r = await prisma.registration.create({
+      data: {
+        reference,
+        eventId: event.id,
+        ...p,
+        userId: p.userId ?? null,
+        amount: fee.amount,
+        status: o.paid ? 'PAID' : 'PENDING_PAYMENT',
+        paidAt: o.paid ? paidAt : null,
+        accessTokenHash: crypto.createHash('sha256').update(accessKeyFor(reference)).digest('hex'),
+        qrToken: crypto.randomBytes(18).toString('base64url'),
+        checkedInAt: o.checkedIn ? new Date(event.startDate.getTime() + 8 * 3600_000 + Math.floor(Math.random() * 90) * 60_000) : null,
+        checkedInById: o.checkedIn ? users.ats.id : null,
+        createdAt: new Date(paidAt.getTime() - 3600_000),
+      },
+    })
+    if (o.paid && Number(fee.amount) > 0) await prisma.transaction.create({ data: { reference: `TX-${randomCode(10)}`, idempotencyKey: crypto.randomUUID(), registrationId: r.id, provider: 'CIB', amount: fee.amount, status: 'SUCCEEDED', cardLast4: '4242', webhookCount: 1, createdAt: paidAt, completedAt: paidAt } })
+    if (o.paid) await prisma.document.create({ data: { kind: 'RECEIPT', eventId: event.id, registrationId: r.id, verificationCode: randomCode(12), createdAt: paidAt } })
+    if (o.certificate) await prisma.document.create({ data: { kind: 'CERTIFICATE', eventId: event.id, registrationId: r.id, verificationCode: randomCode(12) } })
+  }
+  const ascii = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '')
+  const guest = (i: number, category: Category) => {
+    const [firstName, lastName, institution] = PEOPLE[i]
+    return { firstName, lastName, institution, email: `${ascii(firstName)[0]}.${ascii(lastName)}@exemple.dz`, category }
+  }
+  const student = { firstName: users.student.firstName, lastName: users.student.lastName, email: users.student.email, institution: 'Université Badji Mokhtar – Annaba', userId: users.student.id, category: 'STUDENT' as Category }
+  const author = { firstName: users.author.firstName, lastName: users.author.lastName, email: users.author.email, institution: 'Université 8 Mai 1945 – Guelma', userId: users.author.id, category: 'PRESENTER' as Category }
+
+  // Aujourd'hui : 10 inscrits, 8 payés dont 3 déjà pointés ; l'étudiant de démo (payé) attend d'être scanné.
+  await reg(ev.live, student, { paid: true })
+  await reg(ev.live, author, { paid: true, checkedIn: true })
+  for (let i = 0; i < 8; i++) await reg(ev.live, guest(i, i < 2 ? 'PRESENTER' : i < 6 ? 'ATTENDEE' : 'STUDENT'), { paid: i < 6, checkedIn: i < 2 })
+  // Passé : 8 inscrits payés, 6 présents ; 4 attestations déjà délivrées, 2 à délivrer par l'organisateur.
+  await reg(ev.past, student, { paid: true, checkedIn: true, certificate: true })
+  await reg(ev.past, author, { paid: true, checkedIn: true, certificate: true })
+  for (let i = 10; i < 16; i++) await reg(ev.past, guest(i, i < 12 ? 'PRESENTER' : 'ATTENDEE'), { paid: true, checkedIn: i < 14, certificate: i < 12 })
 }

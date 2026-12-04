@@ -1,6 +1,6 @@
 'use client'
 
-import { CheckCircle2, CreditCard, Download, RotateCcw, XCircle } from 'lucide-react'
+import { Award, CheckCircle2, CreditCard, Download, IdCard, RotateCcw, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
@@ -128,9 +128,32 @@ function RegistrationView() {
                   </Link>
                 )}
               </div>
-              <p className="mt-3 text-xs text-muted">Le badge nominatif avec QR Code sera disponible ici avant l’événement.</p>
             </Card>
-          ) : (
+          ) : null}
+          {paid && (
+            <Card title="Badge et attestation" description="Présentez le QR Code du badge à l’accueil (imprimé ou sur votre téléphone).">
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => download(`/registrations/${r.id}/badge`, `badge-${r.reference}.pdf`, keyHeaders(key)).catch((e) => setError(errorText(e)))}>
+                  <IdCard className="size-4" aria-hidden /> Badge nominatif (PDF)
+                </Button>
+                {r.certificateAvailable && (
+                  <Button variant="secondary" onClick={() => download(`/registrations/${r.id}/certificate`, `attestation-${r.reference}.pdf`, keyHeaders(key)).catch((e) => setError(errorText(e)))}>
+                    <Award className="size-4" aria-hidden /> Attestation de participation (PDF)
+                  </Button>
+                )}
+              </div>
+              <p className="mt-3 text-sm text-muted">
+                {r.certificateAvailable
+                  ? 'Votre présence a été enregistrée : votre attestation est disponible. Elle porte un QR Code de vérification.'
+                  : r.checkedInAt
+                    ? `Présence enregistrée le ${date(r.checkedInAt, true)}. L’attestation sera disponible après l’événement.`
+                    : r.eventOver
+                      ? 'Aucune présence enregistrée à l’entrée : l’attestation n’est délivrée qu’aux participants présents.'
+                      : 'Après l’événement, l’attestation de participation sera disponible ici si votre présence a été enregistrée à l’entrée.'}
+              </p>
+            </Card>
+          )}
+          {!paid ? (
             <Card title={r.transactions.length ? 'Relancer le paiement' : 'Payer mon inscription'} description={`Montant : ${money(r.amount)} — paiement sécurisé sur la passerelle (simulée pour la démonstration).`}>
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold">Moyen de paiement</legend>
@@ -149,7 +172,7 @@ function RegistrationView() {
                 {busy ? 'Redirection…' : `Payer ${money(r.amount)}`}
               </Button>
             </Card>
-          )}
+          ) : null}
 
           <Card title="Historique des paiements">
             {r.transactions.length ? (

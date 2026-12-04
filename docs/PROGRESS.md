@@ -9,7 +9,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | 3 | M2 page publique | Terminé |
 | 4 | M3 appel à communications et évaluation en double aveugle | Terminé |
 | 5 | M4 inscriptions et paiement simulé | Terminé |
-| 6 | M5 badges QR et attestations | À faire |
+| 6 | M5 badges QR et attestations | Terminé |
 | 7 | Bonus | À faire |
 
 ## Phase 1 — vérifications
@@ -79,4 +79,17 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | Données de démo | 30 inscriptions CIIA : 8 présentateurs, 14 auditeurs, 8 étudiants ; 24 payées, 6 en attente (dont 3 après un échec) |
 
 `cd api && npm test` : 52/52.
+
+## Phase 6 — M5 : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| IN-04 badge nominatif PDF avec QR Code | `api/test/m5-attendance.test.ts` ; badge A6 (nom, établissement, catégorie, QR) téléchargeable une fois l’inscription payée, refusé avant |
+| Le scan du QR Code par l’ATS confirme l’inscription et le paiement | page `/espace/accueil` : caméra du navigateur (lecture du QR), appareil photo du téléphone (le QR ouvre la page), lecteur ou saisie, recherche par nom ; résultat : entrée autorisée, déjà enregistré, paiement non confirmé, badge refusé |
+| Pointage à l’entrée | test : présence enregistrée une seule fois, même pour deux scans simultanés ; refus d’un impayé, d’un badge d’un autre événement, hors des dates ; étudiant refusé ; Chromium : lien du QR, puis caméra simulée avec un vrai QR Code |
+| IN-05 attestation PDF avec QR Code, après l’événement, aux présents | test : refusée avant la fin et aux absents ; l’organisateur délivre les attestations (e-mail) ; Chromium : téléchargement par l’étudiant |
+| Page publique de vérification | `/verification/{code}` : document authentique ou introuvable, sans e-mail ; testée pour un reçu et une attestation |
+| Données de démo | journée d’étude aujourd’hui (10 inscrits, 3 déjà pointés) et séminaire passé (6 présents, 4 attestations déjà délivrées) |
+
+`cd api && npm test` : 57/57.
 

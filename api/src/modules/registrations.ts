@@ -6,7 +6,7 @@ import { config } from '../config.js'
 import { prisma, type Db } from '../db.js'
 import { randomToken, sha256, type CurrentUser } from '../lib/auth.js'
 import { conflict, forbidden, notFound, unauthorized, unprocessable } from '../lib/errors.js'
-import { fullName, num, randomCode } from '../lib/format.js'
+import { fullName, isEventOver, num, randomCode } from '../lib/format.js'
 import { route } from '../lib/http.js'
 import { log } from '../lib/log.js'
 import { notify } from '../lib/notify.js'
@@ -60,7 +60,7 @@ async function loadRegistration(id: string) {
   return r
 }
 
-async function access(req: Request, user: CurrentUser | null, id: string) {
+export async function accessRegistration(req: Request, user: CurrentUser | null, id: string) {
   const r = await loadRegistration(id)
   const rel = relation(req, user, r)
   if (!rel) throw user ? forbidden() : unauthorized('Utilisez le lien personnel reçu par e-mail ou connectez-vous.')
@@ -86,6 +86,9 @@ function serialize(r: FullRegistration, rel: 'owner' | 'staff') {
     createdAt: r.createdAt,
     checkedInAt: r.checkedInAt,
     receipt: receipt ? { verificationCode: receipt.verificationCode, issuedAt: receipt.createdAt } : null,
+    badgeAvailable: r.status === 'PAID',
+    certificateAvailable: !!r.checkedInAt && isEventOver(r.event),
+    eventOver: isEventOver(r.event),
     transactions: r.transactions.map((t) => ({
       reference: t.reference,
       provider: t.provider,
@@ -190,7 +193,7 @@ route(
   registrationsRouter,
   { method: 'get', path: '/registrations/:id', tag: 'M4 · Inscriptions', summary: 'Détail d’une inscription (participant par compte ou clé personnelle, ou personnel autorisé)', auth: false },
   async ({ req, user, params }) => {
-    const { r, rel } = await access(req, user, params.id)
+    const { r, rel } = await accessRegistration(req, user, params.id)
     return serialize(r, rel)
   },
 )
@@ -212,7 +215,7 @@ route(
     status: 201,
   },
   async ({ req, user, params, body, res }) => {
-    const { r, rel } = await access(req, user, params.id)
+    const { r, rel } = await accessRegistration(req, user, params.id)
     if (rel !== 'owner') throw forbidden('Seul le participant peut payer son inscription.')
     const same = await prisma.transaction.findUnique({ where: { idempotencyKey: body.idempotencyKey } })
     if (same) {
@@ -327,7 +330,7 @@ route(
   registrationsRouter,
   { method: 'get', path: '/registrations/:id/receipt', tag: 'M4 · Paiement', summary: 'Reçu électronique PDF (montant, date, référence de transaction, QR de vérification)', auth: false, produces: 'pdf' },
   async ({ req, user, params, res }) => {
-    const { r } = await access(req, user, params.id)
+    const { r } = await accessRegistration(req, user, params.id)
     const doc = r.documents.find((d) => d.kind === 'RECEIPT')
     if (r.status !== 'PAID' || !doc) throw conflict('Le reçu est disponible après la confirmation du paiement.')
     const qr = await qrPng(verifyUrl(doc.verificationCode))

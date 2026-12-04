@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, Search } from 'lucide-react'
+import { Award, Download, Search } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Badge, Button, Card, Stat, inputClass } from '@/components/ui'
 import { api, date, download, errorText, money } from '@/lib/api'
@@ -29,10 +29,11 @@ interface Stats {
 }
 
 /** Liste des inscrits (organisateur, ATS, N1–N3 en lecture) avec statistiques et export CSV (IN-06). */
-export function RegistrationsPanel({ eventId, slug }: { eventId: string; slug: string }) {
+export function RegistrationsPanel({ eventId, slug, canIssue = false }: { eventId: string; slug: string; canIssue?: boolean }) {
   const [data, setData] = useState<{ stats: Stats; items: Row[] } | null>(null)
   const [filters, setFilters] = useState({ q: '', status: '', category: '' })
   const [error, setError] = useState<string | null>(null)
+  const [issued, setIssued] = useState<string | null>(null)
   const load = useCallback(() => {
     api<{ stats: Stats; items: Row[] }>(`/events/${eventId}/registrations`, { query: filters }).then(setData, (e) => setError(errorText(e)))
   }, [eventId, filters])
@@ -47,12 +48,27 @@ export function RegistrationsPanel({ eventId, slug }: { eventId: string; slug: s
       title="Inscriptions"
       description="Participants, paiements et présence."
       actions={
-        <Button variant="secondary" onClick={() => download(`/events/${eventId}/registrations?format=csv`, `inscrits-${slug}.csv`).catch((e) => setError(errorText(e)))}>
-          <Download className="size-4" aria-hidden /> Export CSV
-        </Button>
+        <>
+          {canIssue && (
+            <Button
+              onClick={() =>
+                api<{ issued: number; alreadyIssued: number; present: number }>(`/events/${eventId}/certificates`, { method: 'POST' }).then(
+                  (o) => setIssued(`${o.issued} attestation(s) délivrée(s) et envoyée(s) par e-mail ; ${o.alreadyIssued} déjà délivrée(s) ; ${o.present} présent(s).`),
+                  (e) => setError(errorText(e)),
+                )
+              }
+            >
+              <Award className="size-4" aria-hidden /> Délivrer les attestations
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => download(`/events/${eventId}/registrations?format=csv`, `inscrits-${slug}.csv`).catch((e) => setError(errorText(e)))}>
+            <Download className="size-4" aria-hidden /> Export CSV
+          </Button>
+        </>
       }
     >
       {error && <Alert tone="error">{error}</Alert>}
+      {issued && <Alert tone="success">{issued}</Alert>}
       {s && (
         <div className="grid gap-3 sm:grid-cols-4">
           <Stat label="Inscrits" value={s.total} hint={`présentateurs ${s.byCategory.PRESENTER.total} · auditeurs ${s.byCategory.ATTENDEE.total} · étudiants ${s.byCategory.STUDENT.total}`} />
