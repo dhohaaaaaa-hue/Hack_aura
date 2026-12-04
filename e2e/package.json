@@ -1,0 +1,12 @@
+{
+  "name": "r6-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Scénario officiel du jury joué dans Chromium à travers l'interface",
+  "scripts": {
+    "jury": "node jury-scenario.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
