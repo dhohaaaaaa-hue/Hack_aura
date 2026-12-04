@@ -218,3 +218,12 @@ PROGRESS.md Suivi des phases de développement
 - La passerelle de paiement, les dépôts BIB/ASJP et l’attribution des DOI sont **simulés** (aucun service externe contacté).
 - Les e-mails partent vers MailHog en démonstration ; configurez `SMTP_*` pour un vrai serveur.
 - Le cahier des charges officiel (PDF) n’a pas encore été fourni : la conformité a été établie à partir de la description du projet et du scénario du jury.
+
+## Ouvrir la plateforme sans rien installer (GitHub Codespaces)
+
+1. Sur la page GitHub du dépôt : bouton vert **Code** → onglet **Codespaces** → **Create codespace**.
+2. Attendre 10 à 15 minutes : `.devcontainer/start.sh` génère des secrets aléatoires dans `.env`
+   (jamais versionné), puis lance `docker compose up --build`.
+3. L'onglet **Ports** affiche le port **3000** : cliquer sur l'icône globe pour ouvrir le site,
+   puis ajouter `/dashboard` à l'adresse pour le tableau de bord.
+4. Pour montrer le site à quelqu'un d'autre : clic droit sur le port 3000 → **Port Visibility** → **Public**.
