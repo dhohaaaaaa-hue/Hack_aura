@@ -50,3 +50,33 @@ export const proposal = (over: Record<string, unknown> = {}) => ({
   fees: { PRESENTER: 3000, ATTENDEE: 2000, STUDENT: 500 },
   ...over,
 })
+
+import PDFDocument from 'pdfkit'
+
+/** PDF de test avec métadonnées identifiantes (doivent disparaître de la copie anonymisée). */
+export function makePdf(author = 'Walid Mansouri'): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const doc = new PDFDocument({ info: { Title: 'Article secret', Author: author, Subject: 'Université 8 Mai 1945 – Guelma', Keywords: 'confidentiel' } })
+    const chunks: Buffer[] = []
+    doc.on('data', (c: Buffer) => chunks.push(c))
+    doc.on('end', () => resolve(Buffer.concat(chunks)))
+    doc.text('Manuscrit anonyme.')
+    doc.end()
+  })
+}
+
+export const binaryParser = (res: NodeJS.ReadableStream, cb: (err: Error | null, body: Buffer) => void) => {
+  const chunks: Buffer[] = []
+  res.on('data', (c: Buffer) => chunks.push(c))
+  res.on('end', () => cb(null, Buffer.concat(chunks)))
+}
+
+/** Crée un événement validé N2 + N3 et renvoie son identifiant. */
+export async function approvedEvent(over: Record<string, unknown> = {}, organizerEmail: string = ACCOUNTS.organizer) {
+  const org = await login(organizerEmail)
+  const ev = (await org.post('/api/events').send(proposal(over))).body
+  await org.post(`/api/events/${ev.id}/submit`)
+  await (await login(ACCOUNTS.dean)).post(`/api/events/${ev.id}/validations`).send({ decision: 'APPROVED', opinion: 'Avis favorable du doyen.', scientificValue: 4 })
+  await (await login(ACCOUNTS.rectorate)).post(`/api/events/${ev.id}/validations`).send({ decision: 'APPROVED', opinion: 'Budget validé par le rectorat.', budgetAllocated: 100000 })
+  return { org, id: ev.id as string, slug: ev.slug as string, themes: ev.themes as Array<{ id: string; name: string }> }
+}

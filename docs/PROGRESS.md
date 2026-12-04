@@ -7,7 +7,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | 1 | Fondations : schéma complet de la base, authentification, RBAC, journal, validation, erreurs, OpenAPI, mises en page, comptes de démo, installation sans Docker | Terminé |
 | 2 | M1 création et validation N2/N3, comité scientifique | Terminé |
 | 3 | M2 page publique | Terminé |
-| 4 | M3 appel à communications et évaluation en double aveugle | À faire |
+| 4 | M3 appel à communications et évaluation en double aveugle | Terminé |
 | 5 | M4 inscriptions et paiement simulé | À faire |
 | 6 | M5 badges QR et attestations | À faire |
 | 7 | Bonus | À faire |
@@ -45,3 +45,21 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | Responsive dès 360 px | Chromium : accueil et page de la conférence à 360 px, pas de débordement horizontal |
 | Français, anglais (conseillé), arabe RTL (bonus) | `?lang=en` (titre et présentation en anglais quand ils existent), `?lang=ar` (libellés en arabe, mise en page de droite à gauche) |
 | Performance (cache) | réponses anonymes de l’API en cache 15 s, jamais pour un utilisateur connecté (test) |
+
+## Phase 4 — M3 : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| Configuration de l’appel : thèmes, format, dates, critères pondérés (somme = 100), nombre d’évaluateurs (2 par défaut) | `api/test/m3-review.test.ts` ; panneau « Appel à communications » sur la fiche de l’événement |
+| Soumission : titre, résumé, mots-clés, auteurs, affiliations, PDF ; numéro unique et accusé de réception | test ; Chromium : auteur externe (Guelma) soumet depuis la page publique sur mobile 360 px |
+| Refus après la date limite | test : 422 après échéance |
+| Affectation automatique équilibrée, sans conflit d’établissement | `api/test/unit.test.ts` (algorithme) ; test sur les données de démo : aucun évaluateur du même établissement qu’un auteur |
+| Double aveugle strict côté serveur (API et métadonnées PDF) | tests : l’évaluateur ne reçoit ni auteurs, ni déposant, ni nom de fichier ; PDF anonymisé sans auteur, titre ni XMP ; l’auteur ne voit ni le nom des évaluateurs ni les commentaires confidentiels ; Chromium : pages vérifiées sans « Mansouri » ni « Guelma » |
+| Grille pondérée, commentaire aux auteurs, commentaire confidentiel | test : total pondéré sur 20 (16,8) ; une seule évaluation par affectation |
+| Tableau de bord du président : avancement, notes, retards, décisions (acceptée, refusée, révision mineure) | page `/espace/comite/{id}` ; test des décisions ; relance des retardataires au plus une fois par 24 h ; rappel automatique 3 jours avant l’échéance |
+| Rapport anonymisé à l’auteur | test du contenu du rapport ; téléchargement PDF depuis `/espace/soumissions/{id}` |
+| Fichiers par URL signée temporaire (5 min) | tests unitaires : signature, expiration, falsification |
+| Révisions (bonus) | non fait : la décision « révision mineure » est enregistrée, sans dépôt d’une nouvelle version |
+
+`cd api && npm test` : 45/45.
+

@@ -1,6 +1,10 @@
 /* Événements de démonstration (CDC § 6), complétés à chaque phase. */
 import { prisma } from '../src/db.js'
 import type { Prisma } from '../src/generated/prisma/client.js'
+import { weightedTotal } from '../src/lib/assignment.js'
+import { anonymizePdf, buildPdf } from '../src/lib/pdf.js'
+import { saveFile } from '../src/lib/storage.js'
+import { autoAssign } from '../src/modules/submissions.js'
 
 const daysFromNow = (n: number) => {
   const x = new Date()
@@ -167,5 +171,89 @@ export async function seedDemoEvents(ctx: any) {
     { actorId: users.dean.id, action: 'event.n2.rejected', entity: 'event', entityId: rejected.id, createdAt: daysFromNow(-8) },
   )
   await prisma.activityLog.createMany({ data: logs })
+  await seedSubmissions(ctx, ciia.id)
   return { ciia }
+}
+
+// ───────── 12 soumissions de 3 institutions (CDC § 6) ─────────
+
+const PAPERS: Array<[string, string, string[], number]> = [
+  ['Réseaux de neurones légers pour la détection de défauts sur lignes de production', 'Nous proposons une architecture convolutionnelle compacte pour détecter les défauts de surface en temps réel sur des cartes embarquées, avec une précision comparable aux modèles lourds.', ['apprentissage profond', 'vision industrielle', 'systèmes embarqués'], 1],
+  ['Segmentation d’images IRM cérébrales par apprentissage auto-supervisé', 'Cette étude évalue un pré-entraînement auto-supervisé sur des IRM non annotées, puis un affinage sur un petit jeu annoté, pour la segmentation des tumeurs cérébrales.', ['IRM', 'segmentation', 'auto-supervisé'], 3],
+  ['Analyse de sentiments en arabe dialectal algérien sur les réseaux sociaux', 'Nous constituons un corpus de 40 000 messages en dialecte algérien et comparons des modèles de langue multilingues affinés pour l’analyse de sentiments.', ['arabe dialectal', 'analyse de sentiments', 'TAL'], 2],
+  ['Prévision de la production photovoltaïque par réseaux récurrents', 'Nous comparons LSTM, GRU et Transformers pour la prévision à 24 heures de la production de centrales photovoltaïques du nord-est algérien.', ['énergie solaire', 'séries temporelles', 'LSTM'], 3],
+  ['Apprentissage fédéré pour la confidentialité des données hospitalières', 'Un protocole d’apprentissage fédéré entre trois hôpitaux permet d’entraîner un modèle de diagnostic sans partager les dossiers des patients.', ['apprentissage fédéré', 'santé', 'confidentialité'], 3],
+  ['Détection d’objets pour véhicules autonomes en conditions de tempête de sable', 'Nous construisons un jeu de données en conditions de faible visibilité et adaptons YOLO par augmentation de données physique.', ['détection d’objets', 'véhicule autonome', 'augmentation'], 1],
+  ['Génération de résumés de textes juridiques en français', 'Nous évaluons des modèles génératifs pour résumer des décisions de justice, avec une métrique de fidélité aux faits juridiques.', ['résumé automatique', 'droit', 'modèles génératifs'], 2],
+  ['Classification de cultures agricoles par imagerie satellitaire Sentinel-2', 'Une chaîne de traitement combine indices spectraux et forêts aléatoires pour cartographier les cultures de la plaine de Annaba.', ['télédétection', 'agriculture', 'Sentinel-2'], 1],
+  ['Optimisation de la consommation énergétique des bâtiments par apprentissage par renforcement', 'Un agent d’apprentissage par renforcement pilote le chauffage et la climatisation et réduit de 18 % la consommation simulée.', ['apprentissage par renforcement', 'bâtiment', 'énergie'], 3],
+  ['Reconnaissance de l’écriture manuscrite arabe ancienne', 'Nous adaptons un modèle CRNN à des manuscrits arabes du XIXe siècle numérisés, avec une étape de restauration d’image.', ['OCR', 'manuscrits arabes', 'patrimoine'], 1],
+  ['Explicabilité des modèles de prédiction du diabète', 'Nous comparons SHAP et LIME sur un modèle de prédiction du diabète de type 2 et évaluons leur compréhension par des médecins.', ['IA explicable', 'diabète', 'SHAP'], 3],
+  ['Questions-réponses sur des documents administratifs universitaires', 'Un système de recherche augmentée par génération répond aux questions des étudiants à partir des règlements universitaires.', ['RAG', 'questions-réponses', 'administration'], 2],
+]
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function seedSubmissions(ctx: any, eventId: string) {
+  const { users, institutions } = ctx
+  const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: { themes: { orderBy: { position: 'asc' } }, criteria: true } })
+  const sources = [
+    { submitter: users.student, inst: institutions.ubma, authors: [['Yacine Merabet', 'y.merabet@univ-annaba.dz'], ['Imene Khelifi', 'i.khelifi@univ-annaba.dz']], aff: 'LRI, Université Badji Mokhtar – Annaba' },
+    { submitter: users.authorUsthb, inst: institutions.usthb, authors: [['Lynda Kechiche', 'l.kechiche@usthb.dz'], ['Karim Ouali', 'k.ouali@usthb.dz']], aff: 'Laboratoire LRIA, USTHB – Alger' },
+    { submitter: users.author, inst: institutions.guelma, authors: [['Walid Mansouri', 'w.mansouri@univ-guelma.dz'], ['Sara Djebbar', 's.djebbar@univ-guelma.dz']], aff: 'Université 8 Mai 1945 – Guelma' },
+  ]
+  for (const [i, [title, abstract, keywords, themeIdx]] of PAPERS.entries()) {
+    const src = sources[i % 3]
+    const pdf = await buildPdf((doc) => {
+      doc.fontSize(16).text(title)
+      doc.moveDown().fontSize(11).text(abstract)
+      doc.moveDown().text('1. Introduction — texte de démonstration anonymisé.')
+    }, { info: { Title: title, Author: src.authors[0][0], Subject: src.aff } })
+    const [originalKey, anonymousKey] = await Promise.all([saveFile('submissions', pdf), saveFile('submissions-anon', await anonymizePdf(pdf))])
+    await prisma.submission.create({
+      data: {
+        number: `CIIA${ev.startDate.getUTCFullYear()}-${String(i + 1).padStart(4, '0')}`,
+        eventId,
+        themeId: ev.themes[themeIdx].id, // 1 vision, 2 langage, 3 santé et énergie
+        submitterId: src.submitter.id,
+        title,
+        abstract: `${abstract} Les résultats expérimentaux et une discussion des limites sont présentés.`,
+        keywords,
+        createdAt: daysFromNow(-30 + i),
+        authors: { create: src.authors.map(([fullName, email], position) => ({ position, fullName, email, affiliation: src.aff, institutionId: src.inst.id })) },
+        files: { create: { version: 1, originalKey, originalName: `article-${i + 1}.pdf`, anonymousKey, size: pdf.length } },
+      },
+    })
+  }
+  await autoAssign(eventId, null)
+
+  // Évaluations rendues pour les 7 premières soumissions, deux décisions, deux évaluations en retard
+  const subs = await prisma.submission.findMany({ where: { eventId }, include: { assignments: { orderBy: { label: 'asc' } } }, orderBy: { number: 'asc' } })
+  const comments = [
+    'Travail solide et bien positionné ; les expériences gagneraient à inclure une comparaison avec l’état de l’art récent.',
+    'Contribution intéressante mais la méthodologie d’évaluation doit être détaillée et les jeux de données décrits.',
+    'Article clair et original ; quelques coquilles à corriger et une figure à agrandir.',
+  ]
+  for (const [i, s] of subs.entries()) {
+    if (i < 7) {
+      for (const [j, a] of s.assignments.entries()) {
+        const values = ev.criteria.map((c, k) => ({ c, v: 2 + ((i + j + k) % 4) }))
+        await prisma.evaluation.create({
+          data: {
+            assignmentId: a.id,
+            total: weightedTotal(values.map((x) => ({ value: x.v, weight: x.c.weight }))),
+            recommendation: (i + j) % 3 === 0 ? 'MINOR_REVISION' : (i + j) % 3 === 1 ? 'ACCEPTED' : 'REJECTED',
+            commentToAuthors: comments[(i + j) % 3],
+            commentToCommittee: j === 0 ? 'Niveau correct pour une session orale.' : '',
+            submittedAt: daysFromNow(-10 + i),
+            scores: { create: values.map((x) => ({ criterionId: x.c.id, value: x.v })) },
+          },
+        })
+        await prisma.assignment.update({ where: { id: a.id }, data: { status: 'DONE' } })
+      }
+    } else if (i === 7 || i === 8) {
+      await prisma.assignment.update({ where: { id: s.assignments[0].id }, data: { dueAt: daysFromNow(-2) } })
+    }
+  }
+  await prisma.submission.update({ where: { id: subs[0].id }, data: { status: 'ACCEPTED', decisionNote: 'Acceptée pour une présentation orale.', decidedAt: daysFromNow(-1) } })
+  await prisma.submission.update({ where: { id: subs[1].id }, data: { status: 'MINOR_REVISION', decisionNote: 'Merci d’intégrer les remarques des évaluateurs.', decidedAt: daysFromNow(-1) } })
 }

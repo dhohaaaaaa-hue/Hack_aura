@@ -12,6 +12,9 @@ export const NAV: NavItem[] = [
   { href: '/espace', label: 'Accueil', show: () => true },
   { href: '/espace/evenements', label: 'Événements', show: (me) => me.permissions.events !== 'none' || me.eventRoles.some((r) => r.role !== 'AUTHOR') },
   { href: '/espace/validations', label: 'Dossiers à valider', show: (me) => me.permissions.validateN2 || me.permissions.validateN3 },
+  { href: '/espace/soumissions', label: 'Mes soumissions', show: (me) => !['N1_DEPARTMENT', 'N2_FACULTY', 'N3_RECTORATE', 'A3_ATS'].includes(me.profile) },
+  { href: '/espace/evaluations', label: 'Mes évaluations', show: (me) => hasEventRole(me, 'EVALUATOR') },
+  { href: '/espace/comite', label: 'Comité scientifique', show: (me) => hasEventRole(me, 'PRESIDENT') || me.permissions.canPropose },
   { href: '/espace/journal', label: 'Journal des actions', show: (me) => ['N2_FACULTY', 'N3_RECTORATE', 'ADMIN'].includes(me.profile) },
   { href: '/espace/notifications', label: 'Notifications', show: () => true },
 ]

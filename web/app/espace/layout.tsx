@@ -15,7 +15,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    if (!loading && !me) router.replace(`/connexion?next=${encodeURIComponent(pathname)}`)
+    if (!loading && !me) router.replace(`/connexion?next=${encodeURIComponent(pathname + window.location.search)}`)
   }, [loading, me, pathname, router])
 
   if (loading || !me) return <Spinner />
