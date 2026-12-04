@@ -1,6 +1,6 @@
 # Suivi du développement — Plateforme R6
 
-Dernière mise à jour : 4 décembre 2026 (phase 11). Branche de travail : `claude/project-thread-9i2hkm`.
+Dernière mise à jour : 4 décembre 2026 (phase 12). Branche de travail : `tT`.
 
 Règle de ce fichier : un résultat n’est noté « réussi » que si la commande a réellement été exécutée.
 
@@ -20,6 +20,31 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 11 | Audit complet contre le PDF (`docs/REQUIREMENTS.md`), URL signées et temporaires pour les manuscrits, cache de la page publique, installation sans Docker (`scripts/setup-local.sh`, `scripts/dev.sh`), jeu de démo à 30 inscrits CIIA, tests des critères d’acceptation restants | Terminé (PR à relire) |
 | 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire), confronté au PDF du cahier des charges |
 | 11 | Second audit contre le PDF : tout relancé sans Docker, faille du double aveugle corrigée, 360 px et WCAG AA vérifiés et corrigés, tests M6/M7 | Terminé (voir ci-dessous) |
+| 12 | Comptes par profil (12 + service des manifestations) et matricules, suppression des comptes de démonstration de l’interface, circuit Soumise → doyen → Rectorat → publiée, règle d’un mois, budget détaillé, fiche de proposition PDF, notifications liées aux manifestations, liste des inscrits avec présence cochée et attestations des seuls présents | Terminé (voir ci-dessous) |
+
+## Phase 12 — comptes, matricules, circuit de validation et liste des inscrits (branche `tT`, 4 décembre 2026)
+
+Base existante conservée : migrations additives uniquement (`20261205090000_events_office_role`, `20261205090100_matricules_budget_notifications`), appliquées sur la base de développement sans perte (un matricule a été attribué aux comptes qui n’en avaient pas). L’authentification existante (session httpOnly, rôles lus en base) est conservée ; Neon ne demande que `DATABASE_URL`.
+
+| Exigence | Réalisation | Vérification |
+|---|---|---|
+| Plus de comptes de démonstration dans l’interface | Menu « Compte de démonstration » et connexion en un clic retirés ; titre « Connectez-vous à votre espace » ; session absente → page de connexion | Captures `screenshots-r6/01-connexion.png` |
+| 12 profils, un compte chacun | + « Service des manifestations » (rôle `EVENTS_OFFICE`) ; mot de passe aléatoire par compte, liste dans `backend/seed-accounts.local.json` (hors dépôt) | `workflow-r6.test.ts` : 13 connexions, chacune ouvre son espace |
+| Matricule unique, format étudiant | Étudiant : année + 8 chiffres ; autres : `ENS`/`ATS`/`EXT`/`ADM` + 8 chiffres aléatoires ; contraintes en base ; connexion du personnel aussi par matricule | Tests : unicité et format sur tous les comptes, contraintes `CHECK`, connexion par matricule |
+| Règle d’un mois | Formulaire (message sous la date, bouton bloqué) et serveur (`422 SUBMISSION_TOO_LATE`) | Tests API ; e2e étape 1 (date à J+20 refusée) |
+| Fiche de proposition PDF | `GET /events/:id/proposal.pdf`, « Télécharger PDF » et « Imprimer » ; le dossier est enregistré avant la génération | Tests (droits : organisateur, doyen, Rectorat, service ; refus évaluateur, auteur, étudiant) ; e2e (PDF téléchargé) ; rendu vérifié (2 pages A4) |
+| Circuit et notifications | Soumission → doyen (décision) + Rectorat et service (information) ; doyen → Rectorat ; Rectorat → publiée + organisateur, doyen, service ; refus motivé → organisateur ; notification liée à la manifestation, page « Notifications » | Tests : destinataires, champs stockés, Rectorat et service sans décision à l’étape doyen (403), motif visible |
+| Mes manifestations | Type, date de soumission, dates, statut, motif de refus, historique dépliable, PDF | Capture `05-mes-manifestations.png` |
+| Liste des inscrits, présence, attestations | Matricule, e-mail, inscription, case de présence enregistrée en base, « Générer les attestations » (présents uniquement), retrait impossible après attestation | Test API (présent seul attesté, 409 après attestation) ; clic de la case dans Chromium |
+
+| Vérification | Commande | Résultat |
+|---|---|---|
+| Tests backend | `cd backend && npm test` | 121/121 (dont 24 dans `test/workflow-r6.test.ts`) |
+| Lint et typage | `npm run lint`, `npm run typecheck` (backend) ; `pnpm lint`, `pnpm typecheck`, `pnpm build` (frontend) | 0 erreur, build réussi |
+| Scénario du jury dans Chromium | `node e2e/jury-scenario.mjs http://localhost:3000` | 25/25 étapes (règle d’un mois, budget détaillé et fiche PDF ajoutés) |
+| 360 px et WCAG 2.1 AA | `node e2e/a11y-mobile.mjs` | 30 pages, 0 débordement, 0 violation axe-core, 0 erreur JS (dont notifications, liste des inscrits, espace du service des manifestations) |
+
+Écart signalé : les 24 inscrits externes de la CIIA 2027 sont inscrits sans compte (le CDC autorise l’inscription sans compte) ; ils n’ont donc pas de matricule et la liste affiche « Sans compte ». Les inscrits ayant un compte (étudiants) affichent leur matricule.
 
 ## Phase 11 — second audit contre le PDF (branche `tT`, 4 décembre 2026)
 

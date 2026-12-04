@@ -59,7 +59,8 @@ cd backend
 cp .env.example .env              # adaptez DATABASE_URL et JWT_SECRET
 npm ci
 npx prisma migrate deploy
-npm run db:seed                   # jeu de démonstration (vide puis recharge la base)
+npm run db:seed                   # jeu de démonstration sur une base VIDE (refusé si la base contient des comptes)
+# SEED_ALLOW_RESET=true npm run db:seed   # efface puis recharge — base de développement uniquement
 npm run dev                       # http://localhost:4000
 
 # Frontend (autre terminal)
@@ -75,33 +76,68 @@ pnpm dev                          # port 3001, ouvert via http://localhost:3000/
 
 ## Comptes et connexion
 
-Les comptes sont dans la table `User` (migration + jeu de démonstration). Chaque compte a un **profil** en base (`role` : étudiant, enseignant, directeur de laboratoire, ATS, doyen N2, rectorat N3, chef de département N1, externe, administrateur). À la connexion, le serveur cherche l’identifiant en base, lit ce profil et ouvre l’espace correspondant : le rôle n’est jamais pris du navigateur. Les rôles par manifestation (président du comité, évaluateur, auteur) s’ajoutent au profil, comme le prévoit le cahier des charges.
+Les comptes sont dans la table `User`. Chaque compte a un **profil** en base et un **matricule unique** ; à la connexion, le serveur cherche l’identifiant en base, lit le profil et ouvre l’espace correspondant : le rôle n’est jamais pris du navigateur. Les rôles par manifestation (président scientifique, évaluateur, auteur) s’ajoutent au profil, comme le prévoit le cahier des charges (une même personne peut évaluer pour une manifestation et être auteur dans une autre).
 
-- **Étudiants** : connexion par **matricule** (12 chiffres : l’année sur 4 chiffres suivie de 8 chiffres, par exemple `202300471826`). L’e-mail est facultatif et ne permet pas de se connecter.
-- **Personnel et comptes externes** : connexion par **e-mail**.
-- La base impose ces règles : matricule unique au bon format, e-mail unique, matricule obligatoire pour un étudiant, e-mail obligatoire pour les autres.
+| Matricule | Format | Exemple |
+|---|---|---|
+| Étudiant | année académique (4 chiffres) + 8 chiffres | `202300471826` |
+| Enseignant, directeur, doyen, rectorat | `ENS` + 8 chiffres | `ENS47449754` |
+| Agent ATS, service des manifestations | `ATS` + 8 chiffres | `ATS86944258` |
+| Compte externe (évaluateur, auteur) | `EXT` + 8 chiffres | `EXT19130068` |
+| Administrateur | `ADM` + 8 chiffres | `ADM54858665` |
 
-Le formulaire de connexion propose « Étudiant / Personnel ». Mot de passe commun des comptes de démonstration : **`demo1234`**. Le menu « Compte de démonstration » de la page de connexion pré-remplit l’identifiant.
+La base impose ces règles (contraintes `CHECK` et index uniques) : matricule obligatoire, unique et au bon format ; e-mail unique et obligatoire pour tout compte non étudiant. Les matricules sont tirés au hasard à la création (inscription, invitation au comité, jeu de données), en évitant les doublons.
+
+- **Étudiants** : connexion par matricule.
+- **Personnel et comptes externes** : connexion par e-mail **ou** par matricule.
+- Il n’y a ni compte de démonstration dans l’interface, ni mot de passe commun : la page « Connectez-vous à votre espace » ne propose que l’identifiant et le mot de passe.
+
+### Comptes du jeu de données (un par profil)
+
+Le jeu de données crée un compte dédié pour chacun des 12 profils, plus le service des manifestations, chacun avec **son propre mot de passe aléatoire** et son matricule. Identifiants et mots de passe sont écrits dans `backend/seed-accounts.local.json` (droits 600, ignoré par git et par Docker) ; ils n’apparaissent nulle part dans l’interface. Les 13 comptes de référence sont en tête du fichier :
 
 | Profil | Identifiant |
 |---|---|
-| Étudiant (doctorant, participant) | matricule `202300471826` |
-| Étudiante (e-mail de contact enregistré) | matricule `202351981866` |
-| Étudiant sans e-mail enregistré | matricule `202569871556` |
-| Organisatrice (enseignante) | `a.bouzid@univ-annaba.dz` |
-| Directeur de laboratoire (N4, peut proposer) | `n.farah@univ-annaba.dz` |
-| Chef de département (N1, avis) | `chef.info@univ-annaba.dz` |
-| Doyen (N2) | `doyen.fsi@univ-annaba.dz` |
-| Rectorat (N3) | `vrpg@univ-annaba.dz` |
-| Présidente du comité scientifique | `k.benmerzoug@univ-annaba.dz` |
-| Évaluateur interne | `r.hamdi@univ-annaba.dz` |
+| Organisateur | `a.bouzid@univ-annaba.dz` |
+| Directeur de laboratoire | `n.farah@univ-annaba.dz` |
+| Chef de département | `chef.info@univ-annaba.dz` |
+| Doyen (FSI) | `doyen.fsi@univ-annaba.dz` |
+| Président du rectorat | `vrpg@univ-annaba.dz` |
+| Président scientifique (comité CIIA 2027) | `k.benmerzoug@univ-annaba.dz` |
+| Évaluateur | `r.hamdi@univ-annaba.dz` |
 | Évaluatrice externe (Lyon) | `s.laurent@univ-lyon.fr` |
-| Évaluateur externe (Sfax) | `a.chaouch@usf.tn` |
 | Auteur externe (Guelma) | `w.mansouri@univ-guelma.dz` |
-| Agent ATS (accueil, scan des badges) | `n.belaid@univ-annaba.dz` |
+| Étudiant | matricule `202300471826` |
+| Agent ATS | `n.belaid@univ-annaba.dz` |
 | Administrateur | `admin@univ-annaba.dz` |
+| Service des manifestations | `service.manifestations@univ-annaba.dz` |
 
-Le jeu de démonstration contient 21 étudiants (matricules générés : année + 8 chiffres), 14 membres du personnel et 4 comptes externes. Un même compte peut cumuler plusieurs espaces (par exemple organisatrice et présidente du comité) : le menu du profil propose « Changer d’espace ».
+Pour une démonstration en ligne (Docker, Render), fixez un mot de passe commun **avant le premier démarrage** avec la variable `SEED_PASSWORD` (Render la demande à la création du Blueprint ; elle n’est jamais dans le dépôt). Le jeu de données contient aussi 21 étudiants, d’autres enseignants et deux comptes externes supplémentaires. Un même compte peut cumuler plusieurs espaces : le menu du profil propose « Changer d’espace ».
+
+### Base de données existante (Neon ou autre PostgreSQL)
+
+La plateforme se branche sur une base PostgreSQL existante par la seule variable `DATABASE_URL` (Neon : chaîne de connexion avec `?sslmode=require`). Les évolutions du schéma passent **uniquement par des migrations Prisma additives** (`npx prisma migrate deploy`) : ajout de colonnes, de valeurs d’énumération et de contraintes, avec reprise des données existantes (par exemple un matricule est attribué aux comptes qui n’en avaient pas). Aucune table n’est supprimée ni recréée.
+
+**Ne lancez jamais le jeu de données sur une base qui contient des données réelles** : il vide toutes les tables. Le script refuse de s’exécuter dès que la table `User` contient un compte, sauf `SEED_ALLOW_RESET=true` (base de développement ou de test uniquement).
+
+## Circuit de validation d’une proposition
+
+| Étape | Statut affiché | Qui agit | Notifications (stockées en base : destinataire, manifestation, titre, message, date, lu/non lu, type) |
+|---|---|---|---|
+| Rédaction | Brouillon | Organisateur (ou directeur de laboratoire) | — |
+| Soumission | Soumise — en attente du doyen | Doyen de la faculté : accepte, ou refuse avec un motif | Doyen (décision attendue) ; Président du rectorat et service des manifestations (**pour information**, aucune décision possible à ce stade) ; organisateur (accusé) |
+| Acceptée par le doyen | En attente du rectorat | Président du rectorat : validation finale (budget alloué, code budgétaire) ou refus motivé | Rectorat (validation demandée) ; organisateur |
+| Validation finale | Validée et publiée | — | Organisateur, doyen, service des manifestations |
+| Refus (doyen ou rectorat) | Refusée (motif affiché dans « Mes manifestations ») | Organisateur : corrige et soumet de nouveau | Organisateur (avec le motif) |
+
+- **Règle d’un mois** : une proposition doit être soumise au moins un mois calendaire avant le début (début le 10 février → soumission au plus tard le 10 janvier). Le formulaire l’indique sous la date de début et bloque le bouton ; le serveur refuse aussi (`422 SUBMISSION_TOO_LATE`, message en français). Un brouillon reste enregistrable.
+- **Budget détaillé** : le budget est saisi par postes (hébergement, restauration, transport, honoraires, impression, logistique, autre) ; le total constitue le budget demandé.
+- **Fiche de proposition PDF** : boutons « Télécharger PDF » et « Imprimer » au récapitulatif du formulaire (le dossier est enregistré juste avant, le PDF reflète donc la dernière version) et sur la fiche de la manifestation. Contenu : identification, objectifs et thématiques, budget détaillé et total, budget alloué et code budgétaire, pièces jointes, circuit de validation horodaté, cadres de visa. Accessible à l’organisateur, au doyen, au Rectorat, au service des manifestations et au chef du département concerné (`GET /api/events/:id/proposal.pdf`).
+- Seule une manifestation validée par le Rectorat apparaît sur l’accueil et la liste publique.
+
+## Liste des inscrits, présence et attestations
+
+« Inscriptions reçues » liste pour chaque inscrit : nom, matricule (ou « Sans compte » pour un participant externe inscrit sans compte), e-mail, établissement, catégorie, référence et date d’inscription, statut, présence et attestation. L’organisateur (ou l’agent ATS) coche la présence de chaque participant confirmé ; elle est enregistrée en base (`Attendance`, méthode `MANUAL`, en plus du scan des badges). « Générer les attestations » ne produit un PDF (nom, manifestation, dates, université, QR de vérification), relié à l’inscription en base, **que pour les participants marqués présents**, et seulement après la fin de la manifestation. Une présence ne peut plus être retirée une fois l’attestation délivrée.
 
 Cartes de test de la passerelle simulée : `4242 4242 4242 4242` (accepté), `4000 0000 0000 0002` (refusé, fonds insuffisants), `4000 0000 0000 0119` (sans réponse puis échec).
 
@@ -209,13 +245,13 @@ Le tableau de bord du président (CO-06 : avancement, notes, relance des évalua
 
 | Commande | Dossier | Contenu |
 |---|---|---|
-| `npm test` | `backend/` | 97 tests (Vitest + Supertest) dont le scénario du jury, les critères d’acceptation du CDC (`test/requirements.test.ts`), le double aveugle vérifié sur tout le jeu de démonstration (`test/double-blind.test.ts`) et les bonus M6/M7 (`test/bonus.test.ts`), sur une base `r6_test` dédiée |
+| `npm test` | `backend/` | 121 tests (Vitest + Supertest) dont le scénario du jury, les critères d’acceptation du CDC (`test/requirements.test.ts`), le double aveugle vérifié sur tout le jeu de démonstration (`test/double-blind.test.ts`), les bonus M6/M7 (`test/bonus.test.ts`) et les comptes, matricules, circuit doyen → Rectorat, règle d’un mois, fiche PDF, présence et attestations (`test/workflow-r6.test.ts`), sur une base `r6_test` dédiée |
 | `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/`, `dashboard/` | ESLint (config Next), TypeScript, build de production |
 | `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |
-| `node e2e/a11y-mobile.mjs` | racine | 23 pages (publiques FR/EN/AR et espaces de 7 profils) à 360 px : aucun débordement, aucune violation axe-core WCAG 2.1 A/AA, aucune erreur JavaScript |
+| `node e2e/a11y-mobile.mjs` | racine | 30 pages (publiques FR/EN/AR et espaces de 9 profils) à 360 px : aucun débordement, aucune violation axe-core WCAG 2.1 A/AA, aucune erreur JavaScript |
 
-Les deux scripts `e2e/` demandent l’API et le site démarrés (`./scripts/dev.sh`) et le jeu de démonstration chargé ; installez leurs dépendances une fois avec `cd e2e && npm install && npx playwright install chromium`.
+Les deux scripts `e2e/` demandent l’API et le site démarrés (`./scripts/dev.sh`) et le jeu de démonstration chargé ; ils lisent les mots de passe dans `backend/seed-accounts.local.json` (ou `E2E_PASSWORD` si le jeu a été chargé avec `SEED_PASSWORD`). Installez leurs dépendances une fois avec `cd e2e && npm install && npx playwright install chromium`.
 
 ## Règle d’affectation et double aveugle
 

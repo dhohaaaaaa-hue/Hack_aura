@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Connexion' }
 
 export default function LoginPage() {
   return (
-    <AuthShell title="Connexion à votre espace" description="Accédez à votre espace selon votre rôle dans la vie scientifique de l’université.">
+    <AuthShell title="Connectez-vous à votre espace" description="Accédez à votre espace selon votre rôle dans la vie scientifique de l’université.">
       <Suspense>
         <LoginForm />
       </Suspense>

@@ -174,6 +174,7 @@ export async function permissionsFor(auth: AuthContext | null, ev: EventWithAll)
     isPresident: member?.role === 'PRESIDENT',
     isCommitteeMember: !!member,
     canManageAttendance: ev.status === 'APPROVED' && (manage || hasRole(auth, 'ATS_AGENT')),
+    canIssueCertificates: ev.status === 'APPROVED' && manage,
     canGiveOpinion: ['PENDING_N2', 'PENDING_N3'].includes(ev.status) && opinionLevel(auth, ev) !== null,
     canDownloadProposal: canDownloadProposal(auth, ev),
   }

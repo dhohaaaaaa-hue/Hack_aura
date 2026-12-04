@@ -1,6 +1,7 @@
 import {
   Award,
   BarChart3,
+  Bell,
   BadgeCheck,
   BedDouble,
   BookOpen,
@@ -39,15 +40,16 @@ export interface NavGroup {
 export const roleLabels: Record<Role, string> = {
   organisateur: 'Organisateur',
   directeur_labo: 'Directeur de laboratoire',
-  doyen: 'Doyen – Niveau N2',
-  rectorat: 'Rectorat – Niveau N3',
-  president_comite: 'Président du comité scientifique',
-  evaluateur: 'Évaluateur scientifique',
+  doyen: 'Doyen',
+  rectorat: 'Président du rectorat',
+  president_comite: 'Président scientifique',
+  evaluateur: 'Évaluateur',
   auteur: 'Auteur',
-  participant: 'Participant',
+  participant: 'Étudiant / participant',
   agent_ats: 'Agent ATS',
-  chef_departement: 'Chef de département – N1',
+  chef_departement: 'Chef de département',
   admin: 'Administrateur',
+  service_manifestations: 'Service des manifestations',
 }
 
 export const roleDescriptions: Record<Role, string> = {
@@ -62,12 +64,14 @@ export const roleDescriptions: Record<Role, string> = {
   agent_ats: 'Accueil et contrôle de présence',
   chef_departement: 'Suivre les manifestations du département (N1)',
   admin: 'Superviser la plateforme et le journal d’audit',
+  service_manifestations: 'Suivre les propositions soumises et le programme (consultation)',
 }
 
 const overview: NavItem = { label: 'Tableau de bord', href: '/espace', icon: LayoutDashboard }
 /** Tableau de bord de pilotage : application séparée (/dashboard), même session et mêmes données — profils N1, N2, N3 et administrateur (CDC § 3). */
 const pilotage: NavItem = { label: 'Pilotage & indicateurs', href: '/dashboard', icon: BarChart3, external: true }
 const general: NavGroup = { title: 'Général', items: [overview, pilotage] }
+const notifications: NavItem = { label: 'Notifications', href: '/espace/notifications', icon: Bell }
 const future: NavGroup = {
   title: 'Modules complémentaires',
   items: [
@@ -199,6 +203,16 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
       ],
     },
     future,
+  ],
+  service_manifestations: [
+    { title: 'Général', items: [overview, notifications] },
+    {
+      title: 'Manifestations',
+      items: [
+        { label: 'Propositions et programme', href: '/espace/manifestations', icon: CalendarRange },
+        { label: 'Inscriptions', href: '/espace/participants', icon: Users },
+      ],
+    },
   ],
 }
 

@@ -89,7 +89,7 @@ function OrganisateurDashboard() {
   )
 }
 
-function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'admin' }) {
+function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'admin' | 'office' }) {
   const { events, user } = useApp()
   // Dossiers dont l'utilisateur voit le circuit complet (périmètre calculé par le serveur)
   const files = events.filter((e) => e.history.length > 0)
@@ -97,7 +97,7 @@ function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'a
   const pending =
     level === 'labo' || level === 'n1'
       ? pool.filter((e) => e.permissions?.canGiveOpinion)
-      : level === 'admin'
+      : level === 'admin' || level === 'office'
         ? pool.filter((e) => ['attente_n2', 'attente_n3'].includes(e.status))
         : pool.filter((e) => canDecide(user?.role, e))
   const validated = pool.filter((e) => e.status === 'validee')
@@ -109,13 +109,14 @@ function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'a
     labo: `Suivez les manifestations portées par votre laboratoire${user?.affiliation ? ` (${user.affiliation})` : ''}.`,
     n1: 'Suivez les manifestations de votre département et émettez un avis consultatif (N1).',
     admin: 'Vue d’ensemble de la plateforme : circuit de validation, manifestations et inscriptions.',
+    office: 'Suivi des propositions soumises (doyen puis Rectorat) et du programme validé. Consultation uniquement : les décisions relèvent du doyen et du Rectorat.',
   }
   return (
     <>
       <Greeting
         description={titles[level]}
         actions={
-          level === 'admin' ? (
+          level === 'admin' || level === 'office' ? (
             <ActionLink href="/espace/manifestations" icon={Gavel}>Toutes les manifestations</ActionLink>
           ) : (
             <ActionLink href="/espace/validations" icon={Gavel}>{level === 'labo' || level === 'n1' ? 'Avis à émettre' : 'Demandes à valider'}</ActionLink>
@@ -123,13 +124,13 @@ function ValidatorDashboard({ level }: { level: 'n2' | 'n3' | 'labo' | 'n1' | 'a
         }
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="En attente de décision" value={pending.length} hint="À traiter en priorité" icon={Hourglass} accent="red" />
+        <StatCard label={level === 'office' ? 'En cours de validation' : 'En attente de décision'} value={pending.length} hint={level === 'office' ? 'Doyen ou Rectorat' : 'À traiter en priorité'} icon={Hourglass} accent="red" />
         <StatCard label="Validées" value={validated.length} hint="Dans votre périmètre" icon={CheckCircle2} />
         <StatCard label="Refusées" value={refused.length} icon={XCircle} accent="navy" />
         <StatCard label="Budget validé" value={formatDZD(budget)} hint="Budget alloué (N3)" icon={Coins} />
       </div>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
-        <EventsQuickList title="Demandes en attente" events={pending} empty="Aucune demande en attente. Tout est à jour." href="/espace/validations" />
+        <EventsQuickList title={level === 'office' ? 'Propositions en cours de validation' : 'Demandes en attente'} events={pending} empty="Aucune demande en attente. Tout est à jour." href={level === 'office' ? '/espace/manifestations' : '/espace/validations'} />
         <StatusDistribution events={pool} />
       </div>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
@@ -379,6 +380,8 @@ export function RoleDashboard() {
       return <ValidatorDashboard level="n1" />
     case 'admin':
       return <ValidatorDashboard level="admin" />
+    case 'service_manifestations':
+      return <ValidatorDashboard level="office" />
     default:
       return null
   }

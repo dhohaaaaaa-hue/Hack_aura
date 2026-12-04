@@ -19,11 +19,15 @@ const require = createRequire(import.meta.url)
 const { chromium } = require('playwright')
 const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8')
 const BASE = (process.argv[2] ?? process.env.E2E_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '')
-const PASSWORD = 'demo1234'
+// Un mot de passe par compte (backend/seed-accounts.local.json) ; E2E_PASSWORD force un mot de passe commun.
+const CREDENTIALS = process.env.E2E_PASSWORD ? [] : JSON.parse(readFileSync(new URL('../backend/seed-accounts.local.json', import.meta.url), 'utf8')).accounts
+const passwordOf = (id) => process.env.E2E_PASSWORD ?? CREDENTIALS.find((a) => a.identifiant === id || a.matricule === id)?.motDePasse ?? ''
 
 const PUBLIC = ['/', '/manifestations', '/manifestations/ciia-2027', '/manifestations/ciia-2027?lang=en', '/manifestations/ciia-2027?lang=ar', '/manifestations/ciia-2027/inscription', '/verification', '/connexion']
 const PRIVATE = {
-  'n.farah@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/manifestations/nouvelle', '/espace/comite'],
+  'n.farah@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/manifestations/nouvelle', '/espace/comite', '/espace/notifications'],
+  'a.bouzid@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/participants'],
+  'service.manifestations@univ-annaba.dz': ['/espace', '/espace/manifestations', '/espace/notifications'],
   'doyen.fsi@univ-annaba.dz': ['/espace/validations'],
   'vrpg@univ-annaba.dz': ['/espace/validations'],
   's.laurent@univ-lyon.fr': ['/espace/evaluations'],
@@ -72,7 +76,7 @@ try {
     await page.goto(`${BASE}/connexion`)
     await page.getByRole('radio', { name: /^\d+$/.test(id) ? 'Étudiant' : 'Personnel' }).click()
     await page.locator('#identifier').fill(id)
-    await page.locator('#password').fill(PASSWORD)
+    await page.locator('#password').fill(passwordOf(id))
     await page.locator('form button[type=submit]').click()
     await page.waitForURL(/\/espace/)
     for (const p of paths) await check(page, p, errors)

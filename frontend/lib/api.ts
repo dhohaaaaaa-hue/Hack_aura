@@ -121,3 +121,33 @@ export interface Paged<T> {
   pageSize: number
   pages: number
 }
+
+/**
+ * Impression d'un PDF servi par l'API : le fichier est chargé (avec la session) dans un cadre invisible,
+ * puis la boîte de dialogue d'impression du navigateur s'ouvre. Repli : ouverture dans un nouvel onglet.
+ */
+export async function printFile(path: string) {
+  const res = await fetch(fileUrl(path), { credentials: 'include', headers: { 'X-R6-Client': 'web' } })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new ApiError(res.status, data?.error?.code ?? 'HTTP_' + res.status, data?.error?.message ?? `Impression impossible (${res.status}).`)
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const frame = document.createElement('iframe')
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'
+  frame.title = 'Impression'
+  frame.src = url
+  frame.onload = () => {
+    try {
+      frame.contentWindow?.focus()
+      frame.contentWindow?.print()
+    } catch {
+      window.open(url, '_blank', 'noopener')
+    }
+    setTimeout(() => {
+      frame.remove()
+      URL.revokeObjectURL(url)
+    }, 60_000)
+  }
+  document.body.appendChild(frame)
+}

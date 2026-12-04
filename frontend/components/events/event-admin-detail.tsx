@@ -6,6 +6,7 @@ import { CheckCircle2, ClipboardList, FilePlus2, FileText, Globe, Loader2, Messa
 import { toast } from 'sonner'
 import { DecisionButtons } from './decision-panel'
 import { EventManagement } from './event-management'
+import { ProposalPdfActions } from './proposal-pdf-actions'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
 import type { ScientificEvent } from '@/lib/types'
@@ -88,6 +89,7 @@ export function EventAdminDetail({ id }: { id: string }) {
         description={`${event.type} · ${event.laboratory}`}
         actions={
           <>
+            {perms.canDownloadProposal && <ProposalPdfActions eventId={event.id} className="contents" />}
             {event.status === 'validee' && (
               <Link href={`/manifestations/${event.slug}`} className={cn(buttonVariants({ variant: 'outline' }), 'h-10 px-4')}>
                 <Globe aria-hidden />
@@ -130,6 +132,7 @@ export function EventAdminDetail({ id }: { id: string }) {
               ['Dates', formatDateRange(event.startDate, event.endDate)],
               ['Lieu', event.location],
               ['Date limite de soumission', formatDate(event.submissionDeadline)],
+              ['Soumise le', event.submittedAt ? formatDate(event.submittedAt.slice(0, 10)) : '—'],
               ['Budget prévisionnel', formatDZD(event.budget)],
               ...(event.budgetAllocated != null ? [['Budget alloué (N3)', formatDZD(event.budgetAllocated)]] : []),
               ...(event.budgetCode ? [['Code budgétaire', event.budgetCode]] : []),
@@ -158,9 +161,33 @@ export function EventAdminDetail({ id }: { id: string }) {
               </dd>
             </div>
           </dl>
+          {(event.budgetLines?.length ?? 0) > 0 && (
+            <div className="mt-6 flex flex-col gap-2">
+              <h3 className="text-sm font-semibold">Budget détaillé</h3>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Budget détaillé de la proposition</caption>
+                  <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                    <tr><th scope="col" className="px-3 py-2 font-medium">Poste</th><th scope="col" className="px-3 py-2 font-medium">Libellé</th><th scope="col" className="px-3 py-2 text-right font-medium">Montant</th></tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {event.budgetLines!.map((l, i) => (
+                      <tr key={i}><td className="px-3 py-2">{l.category}</td><td className="px-3 py-2 text-muted-foreground">{l.label}</td><td className="px-3 py-2 text-right tabular-nums">{formatDZD(l.amount)}</td></tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr className="border-t bg-muted/30 font-semibold"><td className="px-3 py-2" colSpan={2}>Total demandé</td><td className="px-3 py-2 text-right tabular-nums">{formatDZD(event.budget)}</td></tr></tfoot>
+                </table>
+              </div>
+            </div>
+          )}
         </SectionCard>
 
         <div className="flex flex-col gap-6">
+          {event.rejectionReason && (
+            <SectionCard title={event.status === 'refusee' ? 'Motif du refus' : 'Corrections demandées'}>
+              <p className="text-sm leading-relaxed text-destructive">{event.rejectionReason}</p>
+            </SectionCard>
+          )}
           <SectionCard title="Historique des décisions">
             {event.history.length === 0 ? (
               <p className="text-sm text-muted-foreground">Aucune action enregistrée. Le dossier est encore en brouillon.</p>

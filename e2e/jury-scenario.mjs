@@ -19,7 +19,12 @@ const DB_URL = process.env.E2E_DATABASE_URL ?? 'postgresql://r6:r6pass@localhost
 
 const BASE = (process.argv[2] ?? process.env.E2E_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 const OUT = join(here, 'out')
-const PASSWORD = 'demo1234'
+/**
+ * Mots de passe : un par compte, générés par le jeu de données (backend/seed-accounts.local.json, hors dépôt).
+ * E2E_PASSWORD force un mot de passe commun (jeu chargé avec SEED_PASSWORD).
+ */
+const CREDENTIALS = process.env.E2E_PASSWORD ? [] : JSON.parse(readFileSync(join(here, '../backend/seed-accounts.local.json'), 'utf8')).accounts
+const passwordOf = (id) => process.env.E2E_PASSWORD ?? CREDENTIALS.find((a) => a.identifiant === id || a.matricule === id)?.motDePasse ?? ''
 mkdirSync(OUT, { recursive: true })
 
 const inDays = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10)
@@ -53,7 +58,7 @@ async function actor(identifier) {
     // Étudiant : matricule ; personnel : e-mail
     await page.getByRole('radio', { name: /^\d+$/.test(identifier) ? 'Étudiant' : 'Personnel' }).click()
     await page.locator('#identifier').fill(identifier)
-    await page.locator('#password').fill(PASSWORD)
+    await page.locator('#password').fill(passwordOf(identifier))
     await page.locator('form button[type=submit]').click()
     await page.waitForURL(/\/espace/)
   }
@@ -127,25 +132,41 @@ async function main() {
     const lab = director.locator('#laboratory')
     if (!(await lab.textContent())?.includes('LRI')) await choose(director, lab, /LRI/)
     await director.locator('#responsible').fill('Pr. Nabil Farah')
-    await director.locator('#startDate').fill(inDays(30))
-    await director.locator('#endDate').fill(inDays(30))
+    // Règle d'un mois : une date trop proche bloque la soumission (message en français)
+    await director.locator('#startDate').fill(inDays(20))
+    await director.getByText('Soumission impossible : une proposition doit être soumise au moins un mois avant le début').first().waitFor()
+    await director.locator('#startDate').fill(inDays(45))
+    await director.locator('#endDate').fill(inDays(45))
     await director.locator('#location').fill('Amphithéâtre B, Campus Sidi Amar')
     await director.locator('#submissionDeadline').fill(inDays(20))
     await director.getByRole('button', { name: 'Continuer' }).click()
-    await director.locator('#budget').fill('350000')
+    // Budget détaillé : le total devient le budget demandé
+    await director.locator('#bl-label-0').fill('Hébergement des conférenciers invités')
+    await director.locator('#bl-amount-0').fill('150000')
+    await director.locator('#bl-label-1').fill('Pauses café et déjeuner')
+    await director.locator('#bl-amount-1').fill('120000')
+    await director.getByRole('button', { name: 'Ajouter un poste' }).click()
+    await director.locator('#bl-label-2').fill('Affiches, programmes et badges')
+    await director.locator('#bl-amount-2').fill('80000')
+    await director.getByText('350 000').first().waitFor()
     // Tarif étudiant négociable entre 1 800 et 2 200 DA (pas de 10 DA)
     await director.getByLabel('Étudiant : tarif minimum').fill('1800')
     await director.getByLabel('Étudiant : tarif maximum').fill('2200')
     await director.getByRole('button', { name: 'Continuer' }).click()
-    return 'dossier rempli en 4 étapes'
+    return 'dossier rempli en 4 étapes (soumission tardive refusée, budget détaillé 350 000 DA)'
+  })
+
+  await step('Fiche de proposition PDF (Télécharger PDF)', () => P.d, async () => {
+    const file = await download(director, () => director.getByRole('button', { name: 'Télécharger PDF' }).click())
+    return `${file} généré à partir du dossier enregistré`
   })
 
   await step('2. La proposition est soumise à validation (Décanat)', () => P.d, async () => {
     await director.getByRole('button', { name: 'Soumettre pour validation' }).click()
     await director.waitForURL((u) => /\/espace\/manifestations\/(?!nouvelle$)[^/]+$/.test(u.pathname))
     state.eventId = director.url().split('/').pop()
-    await director.getByText('En attente de validation N2').first().waitFor()
-    return `statut : en attente N2 (id ${state.eventId})`
+    await director.getByText('Soumise — en attente du doyen').first().waitFor()
+    return `statut : soumise, en attente du doyen (id ${state.eventId})`
   })
 
   await step('Bonus. Avis consultatif du chef de département (N1)', () => P.c, async () => {
@@ -166,7 +187,7 @@ async function main() {
     await dean.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Valider' }).click()
     await dean.locator('#decision-comment').fill('Pertinence avérée, salle disponible.')
     await dean.getByRole('button', { name: 'Confirmer la validation' }).click()
-    await toast(dean, 'attente de validation N3')
+    await toast(dean, 'En attente du rectorat')
     return 'transmise au Rectorat'
   })
 
@@ -249,7 +270,7 @@ async function main() {
 
   await step('7-8. Deux évaluateurs éligibles affectés automatiquement (aucun de l’établissement des auteurs)', () => P.p, async () => {
     president = P.p = await actor('k.benmerzoug@univ-annaba.dz')
-    await switchSpace(president, 'Président du comité scientifique')
+    await switchSpace(president, 'Président scientifique')
     await president.goto(`${BASE}/espace/comite?event=${state.eventId}`)
     const row = president.getByRole('row').filter({ hasText: PAPER })
     await row.waitFor()

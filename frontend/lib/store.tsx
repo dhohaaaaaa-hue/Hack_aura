@@ -152,7 +152,7 @@ function papersScope(role?: Role) {
   return null
 }
 
-const STAFF_REGISTRATION_ROLES: Role[] = ['organisateur', 'agent_ats', 'admin', 'directeur_labo', 'rectorat', 'doyen']
+const STAFF_REGISTRATION_ROLES: Role[] = ['organisateur', 'agent_ats', 'admin', 'directeur_labo', 'rectorat', 'doyen', 'service_manifestations']
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<DemoUser | null>(null)
@@ -248,7 +248,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshNotifications = useCallback(async () => {
     if (!userRef.current) return setNotifications([])
     try {
-      const res = await apiFetch<{ items: Notification[] }>('/notifications')
+      const res = await apiFetch<{ items: Notification[] }>('/notifications?limit=100')
       setNotifications(res.items)
     } catch {
       setNotifications([])
@@ -350,6 +350,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notificationDate: event.notificationDate || '',
         registrationDeadline: event.registrationDeadline || '',
         budget: event.budget,
+        budgetLines: event.budgetLines,
         contactEmail: event.contactEmail || undefined,
         isInternational: event.isInternational ?? event.type === 'Conférence internationale',
         cover: event.cover || undefined,

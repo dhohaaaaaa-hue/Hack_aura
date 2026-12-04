@@ -63,7 +63,7 @@ Note: W2 says assignment happens "at closure". The platform assigns as soon as a
 | A3 ATS staff | ✅ | Registrant list, badge scan; no budget |
 | N1 department | ✅ | Read only (◎) on its department |
 | N2 faculty, N3 rectorate | ✅ | First and final validation |
-| Five demo accounts (organizer, evaluator, external author, N2, N3) | ✅ | README table, password `demo1234` |
+| Five demo accounts (organizer, evaluator, external author, N2, N3) | ✅ | One account per profile (12 + events office), each with its own random password and unique matricule, listed in `backend/seed-accounts.local.json` (git-ignored); no demo account in the UI |
 
 RBAC matrix: Events A1 ✗, A2 ✓, A3 ◎, N1 ◎, N2 ✓, N3 ✓, N4 ✓; Registrations A1–A3 ✓, N1–N4 ◎. Enforced server side on every route (`permissions.ts`), tested in `auth.test.ts` and `dashboard.test.ts`.
 
@@ -74,10 +74,10 @@ RBAC matrix: Events A1 ✗, A2 ✓, A3 ◎, N1 ◎, N2 ✓, N3 ✓, N4 ✓; Regi
 | Confidentiality: server-side double blind; PDF served by signed, temporary URL | ✅ | HMAC token, 5 minutes, no storage path or identity in the token (`storage.ts`, `files.ts`); tested |
 | Security: auth for private spaces, server-side rights, no card data, timestamped log | ✅ | httpOnly session, CSRF header, bcrypt, rate limits, `AuditLog`; only the simulated last 4 digits are kept |
 | Authenticity: receipts, badges, certificates carry a verifiable QR | ✅ | Public verification page masks the holder's name |
-| Responsive from 360 px, badge scan from a phone | ✅ | `e2e/a11y-mobile.mjs`: 8 public pages (FR/EN/AR) and 15 private pages of 7 profiles, including the ATS scan page, at 360 px: no horizontal overflow, no JS error |
+| Responsive from 360 px, badge scan from a phone | ✅ | `e2e/a11y-mobile.mjs`: 8 public pages (FR/EN/AR) and 22 private pages of 9 profiles, including the ATS scan page, at 360 px: no horizontal overflow, no JS error |
 | Performance: first display < 1.5 s, public page withstands a peak (cache) | 🟡 | Pages fully loaded (network idle) in 0.6–0.9 s on a local production build (`a11y-mobile.mjs` prints the times); anonymous public API responses cached 30 s (tested); no load test |
 | French required, English advised, Arabic RTL bonus | ✅ | Public site in FR/EN/AR; private spaces in French |
-| Accessibility: keyboard navigation and contrast (WCAG AA target) | ✅ | `e2e/a11y-mobile.mjs`: axe-core WCAG 2.0/2.1 A + AA rules report 0 violations on the 23 pages (contrast, labels, accessible names, keyboard-reachable scroll areas). Automated rules cover part of WCAG only; no manual screen-reader audit |
+| Accessibility: keyboard navigation and contrast (WCAG AA target) | ✅ | `e2e/a11y-mobile.mjs`: axe-core WCAG 2.0/2.1 A + AA rules report 0 violations on the 30 pages (contrast, labels, accessible names, keyboard-reachable scroll areas). Automated rules cover part of WCAG only; no manual screen-reader audit |
 | Resilience: gateway timeout keeps the registration pending, retry possible | ✅ | Test card `4000 0000 0000 0119`; payments stuck too long are expired by the scheduler |
 
 ## Deliverables (§ 8)

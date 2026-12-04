@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Award, CreditCard, Download, Loader2, Printer, QrCode, Receipt as ReceiptIcon, Search, Ticket, XCircle } from 'lucide-react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { Certificate, ParticipantBadge, Receipt } from './documents'
 import { CertificateButton } from './registration-flow'
@@ -16,8 +17,8 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SimpleSelect } from '@/components/shared/simple-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { downloadFile, errorMessage } from '@/lib/api'
-import { categoryLabels, formatDateRange, formatDZD } from '@/lib/labels'
+import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
+import { categoryLabels, formatDate, formatDateRange, formatDZD } from '@/lib/labels'
 import { useApp } from '@/lib/store'
 import type { PaymentTransaction, Registration, ScientificEvent } from '@/lib/types'
 import { useApi } from '@/lib/use-api'
@@ -320,7 +321,9 @@ export function CertificatesView() {
 }
 
 export function ParticipantsList() {
-  const { registrations, events } = useApp()
+  const { registrations, events, refreshRegistrations } = useApp()
+  const [pending, setPending] = useState<string | null>(null)
+  const [issuing, setIssuing] = useState(false)
   const [q, setQ] = useState('')
   const [eventId, setEventId] = useState('')
   const [status, setStatus] = useState('')
@@ -328,15 +331,54 @@ export function ParticipantsList() {
   const list = registrations
     .filter((r) => !eventId || r.eventId === eventId)
     .filter((r) => !status || (status === 'present' ? r.attended : r.status === status))
-    .filter((r) => !q || `${r.participantName} ${r.institution} ${r.badgeNumber ?? ''} ${r.reference ?? ''} ${r.email}`.toLowerCase().includes(q.toLowerCase()))
+    .filter((r) => !q || `${r.participantName} ${r.matricule ?? ''} ${r.institution} ${r.badgeNumber ?? ''} ${r.reference ?? ''} ${r.email}`.toLowerCase().includes(q.toLowerCase()))
+  const eventOf = (id: string) => events.find((e) => e.id === id)
+  const selected = eventId ? eventOf(eventId) : undefined
+  const presentCount = list.filter((r) => r.attended).length
+
+  async function toggle(r: Registration, present: boolean) {
+    setPending(r.id)
+    try {
+      await apiFetch(`/events/${r.eventId}/registrations/${r.id}/attendance`, { method: 'PUT', body: { present } })
+      await refreshRegistrations()
+      toast.success(present ? `${r.participantName} : présence enregistrée` : `${r.participantName} : présence retirée`)
+    } catch (err) {
+      toast.error('Présence non enregistrée', { description: errorMessage(err) })
+    } finally {
+      setPending(null)
+    }
+  }
+
+  async function issueCertificates() {
+    if (!eventId) return
+    setIssuing(true)
+    try {
+      const res = await apiFetch<{ issued: number }>(`/events/${eventId}/certificates/issue`, { method: 'POST' })
+      await refreshRegistrations()
+      toast.success(res.issued ? `${res.issued} attestation(s) générée(s)` : 'Aucune nouvelle attestation à générer', {
+        description: 'Seuls les participants marqués présents reçoivent une attestation (PDF vérifiable par QR code).',
+      })
+    } catch (err) {
+      toast.error('Attestations non générées', { description: errorMessage(err) })
+    } finally {
+      setIssuing(false)
+    }
+  }
   const titleOf = (id: string) => events.find((e) => e.id === id)?.title ?? registrations.find((r) => r.eventId === id)?.eventTitle ?? id
   return (
     <>
       <PageHeader
         title="Liste des inscrits"
-        description={`${list.length} inscription(s) · inscriptions reçues pour les manifestations que vous gérez.`}
+        description={`${list.length} inscription(s) · ${presentCount} présent(s). Cochez la présence de chaque participant ; les attestations ne sont générées que pour les présents.`}
         actions={
           eventId && (
+            <div className="flex flex-wrap gap-2">
+            {selected?.permissions?.canIssueCertificates && (
+              <Button className="h-10 px-4" disabled={issuing} onClick={issueCertificates}>
+                {issuing ? <Loader2 className="animate-spin" aria-hidden /> : <Award aria-hidden />}
+                Générer les attestations
+              </Button>
+            )}
             <Button
               variant="outline"
               className="h-10 px-4"
@@ -345,6 +387,7 @@ export function ParticipantsList() {
               <Download aria-hidden />
               Export CSV
             </Button>
+            </div>
           )
         }
       />
@@ -382,24 +425,56 @@ export function ParticipantsList() {
           <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Participant</TableHead>
-              <TableHead className="hidden md:table-cell">Manifestation</TableHead>
-              <TableHead>Catégorie</TableHead>
+              <TableHead>Matricule</TableHead>
+              {!eventId && <TableHead className="hidden xl:table-cell">Manifestation</TableHead>}
+              <TableHead>Inscription</TableHead>
               <TableHead>Statut</TableHead>
-              <TableHead className="pr-4">Présence</TableHead>
+              <TableHead>Présence</TableHead>
+              <TableHead className="pr-4">Attestation</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {list.map((r) => (
+            {list.map((r) => {
+              const confirmed = r.status === 'payee' || r.status === 'confirmee'
+              const canMark = !!eventOf(r.eventId)?.permissions?.canManageAttendance && confirmed && !(r.attended && r.documents?.certificate)
+              return (
               <TableRow key={r.id}>
                 <TableCell className="pl-4">
-                  <span className="flex flex-col"><span className="font-medium">{r.participantName}</span><span className="text-xs text-muted-foreground">{r.institution}</span></span>
+                  <span className="flex flex-col"><span className="font-medium">{r.participantName}</span><span className="text-xs text-muted-foreground">{r.email}</span><span className="text-xs text-muted-foreground">{r.institution}</span></span>
                 </TableCell>
-                <TableCell className="hidden max-w-64 truncate text-sm text-muted-foreground md:table-cell">{titleOf(r.eventId)}</TableCell>
-                <TableCell className="text-sm">{categoryLabels[r.category]}</TableCell>
+                <TableCell className="text-sm tabular-nums">{r.matricule ?? <span className="text-xs text-muted-foreground" title="Inscription sans compte (participant externe)">Sans compte</span>}</TableCell>
+                {!eventId && <TableCell className="hidden max-w-64 truncate text-sm text-muted-foreground xl:table-cell">{titleOf(r.eventId)}</TableCell>}
+                <TableCell className="text-sm">
+                  <span className="flex flex-col"><span>{categoryLabels[r.category]}</span><span className="text-xs text-muted-foreground">{r.reference} · {formatDate(r.createdAt)}</span></span>
+                </TableCell>
                 <TableCell><RegistrationStatusBadge status={r.status} /></TableCell>
-                <TableCell className="pr-4 text-sm">{r.attended ? <span className="font-medium text-primary">Présent · {r.attendedAt ? new Date(r.attendedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</span> : <span className="text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="text-sm">
+                  <label className={cn('flex items-center gap-2', canMark ? 'cursor-pointer' : 'cursor-not-allowed')}>
+                    {pending === r.id ? (
+                      <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+                    ) : (
+                      <Checkbox
+                        checked={!!r.attended}
+                        disabled={!canMark || !!pending}
+                        onCheckedChange={(v) => void toggle(r, v === true)}
+                        aria-label={`Présence de ${r.participantName}`}
+                      />
+                    )}
+                    <span className={r.attended ? 'font-medium text-primary' : 'text-muted-foreground'}>
+                      {r.attended ? `Présent${r.attendedAt ? ` · ${new Date(r.attendedAt).toLocaleDateString('fr-FR')}` : ''}` : confirmed ? 'Absent' : '—'}
+                    </span>
+                  </label>
+                </TableCell>
+                <TableCell className="pr-4 text-sm">
+                  {r.documents?.certificate ? (
+                    <span className="flex flex-col"><span className="font-medium text-primary">Délivrée</span><span className="text-xs text-muted-foreground">{r.documents.certificate}</span></span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
               </TableRow>
-            ))}
+              )
+            })}
           </TableBody>
         </Table>
       </div>

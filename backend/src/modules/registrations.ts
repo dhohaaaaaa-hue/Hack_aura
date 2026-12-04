@@ -10,7 +10,7 @@ import { notify } from '../common/notify.js'
 import { badgePdf, certificatePdf, fmtRange, receiptPdf } from '../common/pdf.js'
 import { CERTIFICATE_NOT_YET, eventHasEnded, localToday } from '../common/event-time.js'
 import { priceLine, resolvePrice } from '../common/pricing.js'
-import { canManageAttendance, canManageEvent, loadEventOr404 } from '../common/permissions.js'
+import { canManageAttendance, canManageEvent, isEventsOffice, loadEventOr404 } from '../common/permissions.js'
 import { prisma } from '../common/prisma.js'
 import {
   categoryFromUi,
@@ -434,7 +434,8 @@ function listWhere(eventId: string, q: z.infer<typeof listQuery>): Prisma.Regist
 
 async function assertStaff(auth: AuthContext, eventId: string) {
   const ev = await loadEventOr404(eventId)
-  if (!canManageAttendance(auth, ev) && !hasRole(auth, 'RECTORATE')) throw forbidden()
+  // Consultation : Rectorat et service des manifestations (lecture seule, sans pointage).
+  if (!canManageAttendance(auth, ev) && !hasRole(auth, 'RECTORATE') && !isEventsOffice(auth)) throw forbidden()
   return ev
 }
 
@@ -460,7 +461,7 @@ route(
   { method: 'get', path: '/', tags: ['M5 · Présence'], summary: 'Toutes les inscriptions des manifestations que je gère (organisateur / ATS)', auth: true, query: listQuery.extend({ eventId: z.string().optional() }) },
   async ({ auth, query }) => {
     const events = await prisma.event.findMany({ where: { status: 'APPROVED', ...(query.eventId ? { id: query.eventId } : {}) } })
-    const allowed = events.filter((e) => canManageAttendance(auth, e) || hasRole(auth, 'RECTORATE')).map((e) => e.id)
+    const allowed = events.filter((e) => canManageAttendance(auth, e) || hasRole(auth, 'RECTORATE') || isEventsOffice(auth)).map((e) => e.id)
     const where: Prisma.RegistrationWhereInput = { AND: [{ eventId: { in: allowed } }, { ...listWhere('', query), eventId: undefined }] }
     const [rows, total] = await Promise.all([
       prisma.registration.findMany({ where, include: registrationInclude, orderBy: [{ createdAt: 'desc' }], ...paginate(query.page, query.pageSize) }),

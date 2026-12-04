@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { Bell, ChevronRight, LogOut, Menu, Repeat, UserRound } from 'lucide-react'
 import { BrandLockup, UniversityLogo } from '@/components/brand/logo'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -20,8 +20,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/co
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/api'
-import { DEMO_PASSWORD, demoAccounts } from '@/lib/demo-accounts'
-import { roleDescriptions, roleLabels, roleNavigation } from '@/lib/roles'
+import { roleLabels, roleNavigation } from '@/lib/roles'
 import { useApp } from '@/lib/store'
 import type { Role } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -41,6 +40,7 @@ const segmentLabels: Record<string, string> = {
   attestations: 'Attestations',
   presence: 'Contrôle de présence',
   participants: 'Participants',
+  notifications: 'Notifications',
   hebergement: 'Hébergement',
   archives: 'Actes & archives',
   recu: 'Reçu',
@@ -143,7 +143,7 @@ function Notifications() {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        {notifications.slice(0, 6).map((n) => (
+        {notifications.slice(0, 5).map((n) => (
           <DropdownMenuItem
             key={n.id}
             onClick={() => {
@@ -155,11 +155,16 @@ function Notifications() {
             <span className={cn('mt-1.5 size-2 shrink-0 rounded-full', n.read ? 'bg-border' : 'bg-primary')} aria-hidden />
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium text-foreground">{n.title}</span>
-              <span className="text-xs leading-relaxed text-muted-foreground">{n.body}</span>
-              <span className="text-[11px] text-muted-foreground">{n.date}</span>
+              <span className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">{n.body}</span>
+              <span className="text-[11px] text-muted-foreground">{n.event ? `${n.event.title} · ` : ''}{n.date}</span>
             </span>
           </DropdownMenuItem>
         ))}
+        {notifications.length === 0 && <p className="px-3 py-4 text-center text-sm text-muted-foreground">Aucune notification.</p>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => router.push('/espace/notifications')} className="justify-center text-sm font-medium text-primary">
+          Voir toutes les notifications
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -228,47 +233,23 @@ function UserMenu() {
   )
 }
 
+/** Session absente ou expirée : renvoi vers la page de connexion, puis retour sur la page demandée. */
 function LoginGate() {
-  const { login } = useApp()
-  const [pending, setPending] = useState<string | null>(null)
-  async function quickLogin(email: string) {
-    setPending(email)
-    try {
-      await login(email, DEMO_PASSWORD)
-    } catch (err) {
-      toast.error(errorMessage(err, 'Connexion impossible.'))
-    } finally {
-      setPending(null)
-    }
-  }
+  const pathname = usePathname()
+  const router = useRouter()
+  const target = `/connexion?next=${encodeURIComponent(pathname || '/espace')}`
+  useEffect(() => {
+    router.replace(target)
+  }, [router, target])
   return (
     <main className="flex min-h-dvh items-center justify-center bg-surface px-4 py-12">
-      <div className="flex w-full max-w-3xl flex-col gap-8 rounded-2xl border bg-card p-6 shadow-sm md:p-10">
-        <div className="flex flex-col items-start gap-4">
-          <UniversityLogo height={64} />
-          <div>
-            <h1 className="text-2xl font-bold">Accès réservé</h1>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Connectez-vous pour accéder à votre espace.
-            </p>
-          </div>
+      <div className="flex w-full max-w-md flex-col items-start gap-5 rounded-2xl border bg-card p-6 shadow-sm md:p-8">
+        <UniversityLogo height={56} />
+        <div>
+          <h1 className="text-xl font-bold">Connectez-vous à votre espace</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">Votre session est absente ou a expiré. Redirection vers la page de connexion…</p>
         </div>
-        <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-          {demoAccounts.map((a) => (
-            <li key={a.identifier}>
-              <button
-                type="button"
-                disabled={!!pending}
-                onClick={() => quickLogin(a.identifier)}
-                className="flex h-full w-full flex-col items-start gap-1 rounded-xl border bg-background p-4 text-left transition-colors hover:border-primary hover:bg-accent disabled:opacity-60"
-              >
-                <span className="text-sm font-semibold text-foreground">{a.label}</span>
-                <span className="text-xs leading-relaxed text-muted-foreground">{pending === a.identifier ? 'Connexion…' : `${a.name} · ${roleDescriptions[a.role]}`}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <Link href="/connexion" className={cn(buttonVariants({ variant: 'outline' }), 'h-10 w-fit px-4')}>
+        <Link href={target} className={cn(buttonVariants(), 'h-10 px-4')}>
           Aller à la page de connexion
         </Link>
       </div>

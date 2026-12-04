@@ -10,6 +10,7 @@ export type Role =
   | 'agent_ats'
   | 'chef_departement'
   | 'admin'
+  | 'service_manifestations'
 
 export type EventType =
   | 'Conférence internationale'
@@ -61,6 +62,12 @@ export interface EventCfp {
   reviewersPerSubmission: number
 }
 
+export interface BudgetLine {
+  category: string
+  label: string
+  amount: number
+}
+
 export interface EventPermissions {
   canEdit?: boolean
   canSubmit?: boolean
@@ -70,6 +77,7 @@ export interface EventPermissions {
   canManageSubmissions?: boolean
   canManageRegistrations?: boolean
   canDecideSubmissions?: boolean
+  canDownloadProposal?: boolean
   [key: string]: boolean | undefined
 }
 
@@ -104,6 +112,12 @@ export interface ScientificEvent {
   notificationDate?: string
   registrationDeadline?: string
   budget: number
+  /** Budget détaillé par poste (le total constitue le budget demandé) */
+  budgetLines?: BudgetLine[]
+  /** Date de soumission (ISO) */
+  submittedAt?: string
+  /** Motif du dernier refus ou de la dernière demande de correction */
+  rejectionReason?: string
   documents: string[]
   status: EventStatus
   cover: string
@@ -226,6 +240,8 @@ export interface Registration {
   id: string
   eventId: string
   participantName: string
+  /** Matricule du compte (inscription avec compte) */
+  matricule?: string
   email: string
   institution: string
   category: ParticipantCategory
@@ -277,12 +293,15 @@ export interface PaymentTransaction {
 
 export interface Notification {
   id: string
+  type?: string
   title: string
   body: string
   date: string
   read: boolean
   href?: string
   createdAt?: string
+  /** Manifestation concernée */
+  event?: { id: string; title: string; slug: string }
 }
 
 export interface DemoUser {

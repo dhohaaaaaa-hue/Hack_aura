@@ -10,3 +10,4 @@ backend/storage-test
 backend/dist
 e2e/out
 .git
+**/*.local.json
