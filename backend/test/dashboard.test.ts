@@ -53,13 +53,15 @@ describe('Tableau de bord — accès', () => {
     expect(widened.body.events).toHaveLength(0)
   })
 
-  it('Chef de département : son département, sans données financières', async () => {
+  it('Chef de département (N1, ◎) : son département, en lecture seule, sans gestion', async () => {
     const res = await overview(ACCOUNTS.deptHead)
     expect(res.status).toBe(200)
-    expect(res.body.scope).toMatchObject({ level: 'department', financial: false, canManage: false })
-    expect(res.body.kpis.finance).toBeUndefined()
-    expect(res.body.targets?.budgetEnvelope ?? null).toBeNull()
-    for (const e of res.body.events) expect(e).not.toHaveProperty('budgetRequested')
+    expect(res.body.scope).toMatchObject({ level: 'department', financial: true, canManage: false })
+    const head = await prisma.user.findUniqueOrThrow({ where: { email: ACCOUNTS.deptHead }, include: { roles: true } })
+    const depId = head.roles.find((r) => r.role === 'DEPARTMENT_HEAD')!.departmentId!
+    const ids = res.body.events.map((e: { id: string }) => e.id)
+    expect(await prisma.event.count({ where: { id: { in: ids }, departmentId: { not: depId } } })).toBe(0)
+    expect(res.body.events.every((e: { finalReport: boolean }) => !e.finalReport)).toBe(true)
   })
 
   it('Directeur de laboratoire : son laboratoire uniquement', async () => {
@@ -117,7 +119,7 @@ describe('Tableau de bord — gestion des objectifs', () => {
   })
 
   it('le budget cible est masqué pour les rôles sans accès financier', async () => {
-    const d = await login(ACCOUNTS.deptHead)
+    const d = await login(ACCOUNTS.ats)
     const t = await d.get('/api/dashboard/targets/2031')
     expect(t.status).toBe(200)
     expect(t.body.budgetEnvelope).toBeNull()
@@ -126,8 +128,8 @@ describe('Tableau de bord — gestion des objectifs', () => {
 })
 
 describe('Tableau de bord — export CSV', () => {
-  it('exporte le périmètre, neutralise les formules et masque les finances au N1', async () => {
-    const d = await login(ACCOUNTS.deptHead)
+  it('exporte le périmètre, neutralise les formules et masque les budgets à l’ATS', async () => {
+    const d = await login(ACCOUNTS.ats)
     const res = await d.get('/api/dashboard/export.csv')
     expect(res.status).toBe(200)
     expect(res.headers['content-type']).toMatch(/text\/csv/)
@@ -135,5 +137,63 @@ describe('Tableau de bord — export CSV', () => {
     const lines = res.text.split('\r\n').slice(1)
     for (const l of lines) expect(l).not.toMatch(/;"[=+@]/)
     expect((await anon().get('/api/dashboard/export.csv')).status).toBe(401)
+  })
+})
+
+describe('Tableau de bord du président du comité (CO-06)', () => {
+  it('avancement, notes et décisions, sans identité des auteurs ni des évaluateurs', async () => {
+    const p = await login(ACCOUNTS.president)
+    const res = await p.get('/api/dashboard/committee')
+    expect(res.status).toBe(200)
+    expect(res.body.events.length).toBeGreaterThan(0)
+    const ev = res.body.events[0]
+    expect(ev.progress).toHaveProperty('assigned')
+    expect(ev.submissions.length).toBeGreaterThan(0)
+    const json = JSON.stringify(res.body)
+    for (const leak of ['Hamdi', 'Laurent', 'Chaouch', 'r.hamdi', 'Walid', 'Kechiche', 'univ-guelma', 'usthb.dz', 'evaluatorId', 'email']) expect(json, leak).not.toContain(leak)
+  })
+
+  it('refusé aux rôles qui ne pilotent aucun comité', async () => {
+    for (const id of [ACCOUNTS.dean, ACCOUNTS.laurent, ACCOUNTS.author, ACCOUNTS.participant, ACCOUNTS.ats]) {
+      const a = await login(id)
+      expect((await a.get('/api/dashboard/committee')).status, id).toBe(403)
+    }
+  })
+
+  it('relance les évaluateurs en retard, une fois par 24 h, et refuse les autres rôles', async () => {
+    const president = await prisma.user.findUniqueOrThrow({ where: { email: ACCOUNTS.president } })
+    const member = await prisma.committeeMember.findFirstOrThrow({ where: { userId: president.id, role: 'PRESIDENT', event: { status: 'APPROVED' } } })
+    const a = await prisma.evaluatorAssignment.findFirstOrThrow({ where: { status: 'ASSIGNED', submission: { eventId: member.eventId } } })
+    await prisma.evaluatorAssignment.update({ where: { id: a.id }, data: { dueAt: new Date(Date.now() - 2 * 86400_000), remindedAt: null } })
+    const before = await prisma.notification.count({ where: { userId: a.evaluatorId, type: 'evaluation.reminder' } })
+
+    const dean = await login(ACCOUNTS.dean)
+    expect((await dean.post(`/api/dashboard/committee/${member.eventId}/remind`)).status).toBe(403)
+
+    const p = await login(ACCOUNTS.president)
+    const view = await p.get('/api/dashboard/committee')
+    const ev = view.body.events.find((e: { id: string }) => e.id === member.eventId)
+    expect(ev.progress.late).toBeGreaterThanOrEqual(1)
+    const first = await p.post(`/api/dashboard/committee/${member.eventId}/remind`)
+    expect(first.status).toBe(200)
+    expect(first.body.reminded).toBeGreaterThanOrEqual(1)
+    expect(await prisma.notification.count({ where: { userId: a.evaluatorId, type: 'evaluation.reminder' } })).toBe(before + 1)
+    const again = await p.post(`/api/dashboard/committee/${member.eventId}/remind`)
+    expect(again.body).toMatchObject({ reminded: 0 })
+    expect(again.body.skipped).toBeGreaterThanOrEqual(1)
+    expect(await prisma.auditLog.count({ where: { action: 'committee.remind', entityId: member.eventId } })).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('Rapport final (PO-04)', () => {
+  it('proposé au Rectorat et au doyen pour les manifestations terminées, téléchargeable', async () => {
+    const r = await login(ACCOUNTS.rectorate)
+    const res = await r.get('/api/dashboard/overview')
+    const ended = res.body.events.filter((e: { phase: string }) => e.phase === 'terminee')
+    expect(ended.length).toBeGreaterThan(0)
+    expect(ended.every((e: { finalReport: boolean }) => e.finalReport)).toBe(true)
+    const pdf = await r.get(`/api/events/${ended[0].id}/final-report`)
+    expect(pdf.status).toBe(200)
+    expect(pdf.headers['content-type']).toMatch(/pdf/)
   })
 })

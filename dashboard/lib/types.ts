@@ -26,6 +26,7 @@ export interface EventRow {
   endDate: string
   faculty: string
   laboratory: string
+  finalReport: boolean
   registrations: number
   confirmed: number
   present: number
@@ -98,3 +99,28 @@ export const PHASE_LABELS: Record<EventRow['phase'], string> = {
   en_cours: 'En cours',
   terminee: 'Terminée',
 }
+
+export interface CommitteeSubmission {
+  id: string
+  number: string
+  title: string
+  theme: string
+  status: string
+  assigned: number
+  done: number
+  averageScore: number | null
+  recommendations: Array<{ label: string; score: number; recommendation: 'ACCEPT' | 'MINOR_REVISION' | 'REJECT' }>
+  late: Array<{ label: string; dueAt: string; remindedAt: string | null }>
+}
+
+export interface CommitteeEvent {
+  id: string
+  title: string
+  slug: string
+  reviewDeadline: string | null
+  progress: { submissions: number; assigned: number; done: number; rate: number | null; late: number; decided: number }
+  submissions: CommitteeSubmission[]
+}
+
+/** Espaces qui pilotent un comité scientifique (CO-06) */
+export const COMMITTEE_ROLES = ['president_comite', 'organisateur', 'directeur_labo', 'admin']

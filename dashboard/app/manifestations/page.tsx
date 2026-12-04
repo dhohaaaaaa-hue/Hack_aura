@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Download, Search } from 'lucide-react'
+import { Download, FileText, Search } from 'lucide-react'
 import { Button, Card, Empty, PageHeader, StatusPill } from '@/components/ui'
 import { download } from '@/lib/api'
 import { useDashboard, useOverview } from '@/lib/data'
@@ -98,6 +98,15 @@ export default function EventsPage() {
                     <p className="text-xs text-muted-foreground">
                       {e.type} · {e.laboratory || e.faculty}
                     </p>
+                    {e.finalReport && (
+                      <button
+                        type="button"
+                        onClick={() => download(`/events/${e.id}/final-report`, `rapport-final-${e.slug}.pdf`).catch((err) => setError((err as Error).message))}
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      >
+                        <FileText className="size-3.5" aria-hidden /> Rapport final (PDF)
+                      </button>
+                    )}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">
                     {e.startDate}

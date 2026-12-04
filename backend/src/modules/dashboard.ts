@@ -1,20 +1,25 @@
 /**
  * Tableau de bord de pilotage (application séparée, servie sous /dashboard).
  *
- * Règles d'accès (matrice RBAC du CDC) — toujours calculées par le serveur à partir de la session :
- *  - Rectorat (N3) et administrateur : toute l'université ; seuls à GÉRER le tableau de bord (objectifs annuels).
- *  - Doyen (N2) : sa faculté.          - Chef de département (N1) : son département, en lecture (sans finances).
- *  - Directeur de laboratoire (N4) : son laboratoire.   - Organisateur / président du comité : ses manifestations.
- *  - Agent ATS : accueil et présences des manifestations validées (sans finances ni évaluation).
- *  - Étudiants, auteurs, évaluateurs, participants : aucun accès.
+ * Règles d'accès (CDC Hackathon R6, § 3, matrice RBAC : A2 organisateur, A3 ATS, N1 département,
+ * N2 faculté, N3 rectorat, N4 directeur de labo) — toujours calculées par le serveur à partir de la session :
+ *  - Rectorat (N3) et administrateur : toute l'université ; seuls à GÉRER les objectifs annuels.
+ *  - Doyen (N2) : sa faculté.   - Chef de département (N1) : son département, en lecture seule (◎ sur les deux modules).
+ *  - Directeur de laboratoire (N4) : son laboratoire.   - Organisateur (A2) : ses manifestations.
+ *  - Président du comité : tableau de bord du comité (CO-06) — avancement, notes, décisions, relance des retardataires.
+ *  - Agent ATS (A3) : inscrits et présences des manifestations validées (sans budget ni évaluation).
+ *  - Étudiants (A1), auteurs, évaluateurs, participants : aucun accès.
+ * Rapport final (PO-04) : organisateur, N4, doyen (N2) et Rectorat (N3).
  * Les brouillons ne sont visibles que de leur organisateur, du directeur de leur laboratoire et de l'administrateur.
  */
 import { Router } from 'express'
 import { z } from 'zod'
 import { hasRole, type AuthContext, type UiRole } from '../common/auth.js'
 import { audit } from '../common/audit.js'
-import { badRequest, forbidden } from '../common/errors.js'
+import { badRequest, forbidden, notFound } from '../common/errors.js'
 import { eventHasEnded } from '../common/event-time.js'
+import { notify } from '../common/notify.js'
+import { canManageEvent } from '../common/permissions.js'
 import { route } from '../common/http.js'
 import { prisma } from '../common/prisma.js'
 import { categoryLabel, eventTypeLabel } from '../common/serializers.js'
@@ -62,7 +67,7 @@ export async function dashboardScope(auth: AuthContext): Promise<DashboardScope>
       const ids = scopes('DEPARTMENT_HEAD').map((s) => s.departmentId).filter((x): x is string => !!x)
       if (!ids.length) break
       const deps = await prisma.department.findMany({ where: { id: { in: ids } } })
-      return { level: 'department', label: deps.map((d) => d.name).join(', '), role, canManage: false, financial: false, scientific: true, where: { departmentId: { in: ids }, ...NOT_DRAFT } }
+      return { level: 'department', label: deps.map((d) => d.name).join(', '), role, canManage: false, financial: true, scientific: true, where: { departmentId: { in: ids }, ...NOT_DRAFT } }
     }
     case 'directeur_labo': {
       const ids = scopes('LAB_DIRECTOR').map((s) => s.laboratoryId).filter((x): x is string => !!x)
@@ -148,6 +153,8 @@ function eventRow(e: Ev, scope: DashboardScope) {
     endDate: e.endDate.toISOString().slice(0, 10),
     faculty: e.faculty.name,
     laboratory: e.laboratory ? `${e.laboratory.name} (${e.laboratory.acronym})` : (e.laboratoryOther ?? ''),
+    /** PO-04 : rapport final transmis à N2 et N3 (et à l'organisateur) une fois la manifestation terminée */
+    finalReport: phase === 'terminee' && ['university', 'faculty', 'laboratory', 'organizer'].includes(scope.level) && scope.role !== 'president_comite',
     registrations: regs.length,
     confirmed: confirmed.length,
     present: present.length,
@@ -376,5 +383,118 @@ route(
     })
     await audit({ actorId: auth.user.id, action: 'dashboard.targets', entity: 'dashboard', entityId: String(year), metadata: body, ip: req.ip })
     return { year: t.year, events: t.events, participants: t.participants, submissions: t.submissions, budgetEnvelope: Number(t.budgetEnvelope), canManage: true, updatedAt: t.updatedAt.toISOString() }
+  },
+)
+
+// ───────── Tableau de bord du président du comité (CO-06) ─────────
+
+/** Manifestations dont l'utilisateur pilote le comité : présidence, ou organisation (A2 / N4), ou administrateur. */
+async function committeeEvents(auth: AuthContext) {
+  const presided = await prisma.committeeMember.findMany({ where: { userId: auth.user.id, role: 'PRESIDENT' }, select: { eventId: true } })
+  const candidates = await prisma.event.findMany({
+    where: { status: 'APPROVED', OR: [{ id: { in: presided.map((p) => p.eventId) } }, { organizerId: auth.user.id }, ...(auth.roles.has('ADMIN') ? [{}] : []), { laboratoryId: { in: auth.scopes.filter((s) => s.role === 'LAB_DIRECTOR').map((s) => s.laboratoryId).filter((x): x is string => !!x) } }] },
+    select: { id: true, title: true, slug: true, organizerId: true, laboratoryId: true, facultyId: true, departmentId: true, status: true, reviewDeadline: true },
+    orderBy: { startDate: 'asc' },
+  })
+  const presidedIds = new Set(presided.map((p) => p.eventId))
+  return candidates.filter((e) => presidedIds.has(e.id) || canManageEvent(auth, e))
+}
+
+const isLate = (a: { status: string; dueAt: Date | null }, deadline: Date | null, now: Date) => {
+  const due = a.dueAt ?? deadline
+  return a.status === 'ASSIGNED' && !!due && due < now
+}
+
+route(
+  dashboardRouter,
+  '/dashboard',
+  {
+    method: 'get',
+    path: '/committee',
+    tags: ['Tableau de bord'],
+    summary: 'Tableau de bord du président (CO-06) : avancement des évaluations, notes, décisions, évaluateurs en retard (sans identité des auteurs ni des évaluateurs)',
+    auth: true,
+  },
+  async ({ auth }) => {
+    const events = await committeeEvents(auth)
+    if (!events.length) throw forbidden('Réservé au président du comité scientifique et aux organisateurs de la manifestation.')
+    const now = new Date()
+    const subs = await prisma.submission.findMany({
+      where: { eventId: { in: events.map((e) => e.id) }, status: { not: 'WITHDRAWN' } },
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        status: true,
+        eventId: true,
+        theme: { select: { name: true } },
+        assignments: { where: { status: { not: 'DECLINED' } }, select: { anonLabel: true, status: true, dueAt: true, remindedAt: true, evaluation: { select: { overallScore: true, recommendation: true } } } },
+      },
+      orderBy: { number: 'asc' },
+    })
+    return {
+      generatedAt: now.toISOString(),
+      events: events.map((e) => {
+        const list = subs.filter((s) => s.eventId === e.id)
+        const rows = list.map((s) => {
+          const scores = s.assignments.map((a) => a.evaluation?.overallScore).filter((x) => x != null).map(Number)
+          return {
+            id: s.id,
+            number: s.number,
+            title: s.title,
+            theme: s.theme.name,
+            status: s.status,
+            assigned: s.assignments.length,
+            done: s.assignments.filter((a) => a.status === 'SUBMITTED').length,
+            averageScore: scores.length ? Math.round((scores.reduce((x, y) => x + y, 0) / scores.length) * 100) / 100 : null,
+            recommendations: s.assignments.filter((a) => a.evaluation).map((a) => ({ label: a.anonLabel, score: Number(a.evaluation!.overallScore), recommendation: a.evaluation!.recommendation })),
+            late: s.assignments.filter((a) => isLate(a, e.reviewDeadline, now)).map((a) => ({ label: a.anonLabel, dueAt: (a.dueAt ?? e.reviewDeadline)!.toISOString(), remindedAt: a.remindedAt?.toISOString() ?? null })),
+          }
+        })
+        const assigned = rows.reduce((x, r) => x + r.assigned, 0)
+        const done = rows.reduce((x, r) => x + r.done, 0)
+        return {
+          id: e.id,
+          title: e.title,
+          slug: e.slug,
+          reviewDeadline: e.reviewDeadline?.toISOString() ?? null,
+          progress: { submissions: rows.length, assigned, done, rate: pct(done, assigned), late: rows.reduce((x, r) => x + r.late.length, 0), decided: rows.filter((r) => ['ACCEPTED', 'REJECTED', 'MINOR_REVISION', 'REVISED'].includes(r.status)).length },
+          submissions: rows,
+        }
+      }),
+    }
+  },
+)
+
+route(
+  dashboardRouter,
+  '/dashboard',
+  { method: 'post', path: '/committee/:eventId/remind', tags: ['Tableau de bord'], summary: 'Relancer les évaluateurs en retard (CO-06) — président du comité ou organisateur ; au plus une relance par évaluation et par 24 h', auth: true },
+  async ({ auth, params, req }) => {
+    const events = await committeeEvents(auth)
+    const ev = events.find((e) => e.id === params.eventId)
+    if (!ev) {
+      if (!(await prisma.event.findUnique({ where: { id: params.eventId }, select: { id: true } }))) throw notFound('Manifestation introuvable.')
+      throw forbidden('Seuls le président du comité et l’organisateur relancent les évaluateurs.')
+    }
+    const now = new Date()
+    const assignments = await prisma.evaluatorAssignment.findMany({
+      where: { status: 'ASSIGNED', submission: { eventId: ev.id, status: { not: 'WITHDRAWN' } } },
+      select: { id: true, evaluatorId: true, status: true, dueAt: true, remindedAt: true, submission: { select: { number: true } } },
+    })
+    const late = assignments.filter((a) => isLate(a, ev.reviewDeadline, now))
+    const due = late.filter((a) => !a.remindedAt || now.getTime() - a.remindedAt.getTime() > 86400_000)
+    for (const a of due) {
+      await notify({
+        userId: a.evaluatorId,
+        type: 'evaluation.reminder',
+        title: `Relance : évaluation en retard — ${a.submission.number}`,
+        body: `Le président du comité vous rappelle que l’évaluation de la soumission anonymisée ${a.submission.number} (${ev.title}) était attendue pour le ${(a.dueAt ?? ev.reviewDeadline)!.toISOString().slice(0, 10)}.`,
+        href: '/espace/evaluations',
+      })
+      await prisma.evaluatorAssignment.update({ where: { id: a.id }, data: { remindedAt: now } })
+    }
+    await audit({ actorId: auth.user.id, action: 'committee.remind', entity: 'event', entityId: ev.id, metadata: { late: late.length, reminded: due.length }, ip: req.ip })
+    return { late: late.length, reminded: due.length, skipped: late.length - due.length }
   },
 )

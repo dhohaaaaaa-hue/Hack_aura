@@ -4,10 +4,10 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
-import { ArrowLeft, BarChart3, CalendarRange, FlaskConical, Loader2, Lock, Menu, Target, Users, Wallet, X } from 'lucide-react'
+import { ArrowLeft, BarChart3, CalendarRange, ClipboardCheck, FlaskConical, Loader2, Lock, Menu, Target, Users, Wallet, X } from 'lucide-react'
 import { api, SITE } from '@/lib/api'
 import { useDashboard } from '@/lib/data'
-import { DASHBOARD_ROLES, ROLE_LABELS } from '@/lib/types'
+import { COMMITTEE_ROLES, DASHBOARD_ROLES, ROLE_LABELS } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button } from './ui'
 
@@ -15,6 +15,7 @@ const NAV = [
   { href: '/', label: 'Vue d’ensemble', icon: BarChart3 },
   { href: '/manifestations', label: 'Manifestations', icon: CalendarRange },
   { href: '/evaluation', label: 'Évaluation scientifique', icon: FlaskConical, needs: 'scientific' as const },
+  { href: '/comite', label: 'Comité scientifique', icon: ClipboardCheck, committee: true },
   { href: '/participation', label: 'Inscriptions et présences', icon: Users },
   { href: '/finances', label: 'Finances', icon: Wallet, needs: 'financial' as const },
   { href: '/objectifs', label: 'Objectifs annuels', icon: Target },
@@ -85,7 +86,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     )
 
   const { scope } = state.data
-  const nav = NAV.filter((n) => !n.needs || scope[n.needs])
+  const nav = NAV.filter((n) => (!n.needs || scope[n.needs]) && (!n.committee || COMMITTEE_ROLES.includes(scope.role)))
   const navEl = (
     <nav className="flex flex-col gap-1" aria-label="Navigation du tableau de bord">
       {nav.map((n) => {

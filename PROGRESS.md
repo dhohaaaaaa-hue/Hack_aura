@@ -17,7 +17,7 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 | 7 | Scénario du jury dans le navigateur, Docker Compose + MailHog, README, documentation | Terminé (PR à relire) |
 | 8 | Site public en français, anglais et arabe (RTL) : accueil, agenda, fiche, inscription, paiement, vérification | Terminé |
 | 9 | Évolutions demandées le 4 décembre : comptes en base et connexion par matricule, laboratoire « Autre », tarif négocié, badge unique, attestation après la fin, suppression des notes | Terminé (PR à relire) |
-| 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire, à confronter au PDF du cahier des charges) |
+| 10 | Tableau de bord de pilotage séparé (`dashboard/`, servi sous `/dashboard`), données partagées, périmètre et gestion selon le rôle | Terminé (PR à relire), confronté au PDF du cahier des charges |
 
 ## Vérifications exécutées (4 décembre 2026)
 
@@ -41,13 +41,18 @@ Règle de ce fichier : un résultat n’est noté « réussi » que si la comman
 
 | Vérification | Commande | Résultat |
 |---|---|---|
-| Tests backend | `cd backend && npm test` | 78/78 réussis (dont `test/dashboard.test.ts` : 13 tests d’accès, de périmètre, de gestion et d’export) |
+| Tests backend | `cd backend && npm test` | 82/82 réussis (dont `test/dashboard.test.ts` : 17 tests d’accès, de périmètre, de gestion, d’export, du comité CO-06 et du rapport final) |
 | Lint et typage backend | `npm run lint`, `npx tsc --noEmit` | 0 erreur |
 | Lint, typage et build | `pnpm lint`, `pnpm typecheck`, `pnpm build` dans `frontend/` et `dashboard/` | 0 erreur, builds réussis |
 | Scénario du jury dans Chromium | `node e2e/jury-scenario.mjs` | 24/24 étapes |
-| Tableau de bord dans le navigateur | Script Playwright : Rectorat, doyen, chef de département, ATS, étudiant, organisatrice sur mobile | 17/17 contrôles (connexion unique et retour, périmètres, export CSV, objectifs enregistrés par le Rectorat, consultation seule pour le doyen, finances masquées au N1, accès refusé à l’étudiant, pas de débordement mobile, aucune erreur console) |
+| Tableau de bord dans le navigateur | Script Playwright : Rectorat, doyen, chef de département, ATS, étudiant, organisatrice sur mobile | 22/22 contrôles (connexion unique et retour, périmètres, export CSV, rapport final PDF, objectifs enregistrés par le Rectorat, consultation seule pour le doyen et le N1, page Comité du président sans nom d’évaluateur, accès refusé à l’étudiant, pas de débordement mobile, aucune erreur console) |
 
-Les règles appliquées viennent de la matrice RBAC du cahier des charges déjà intégrée au backend (`src/rbac.js` de la version initiale). Le PDF n’ayant pas été transmis, elles restent à confronter au document officiel.
+Confrontation au cahier des charges (PDF reçu le 4 décembre) :
+
+- Matrice RBAC (§ 3) : le N1 est ◎ sur les deux modules ; il voit donc désormais les budgets et recettes de son département, en lecture seule (ils étaient masqués). L’ATS (◎ événements, ✓ inscriptions) garde les inscrits et présences, sans budget. A1 n’a aucun accès aux événements : refusé.
+- CO-06 (MVP) « Tableau de bord du président : avancement des évaluations, notes, décision ; relance des évaluateurs en retard » : nouvelle page Comité scientifique et relance manuelle (en plus des rappels automatiques J-3).
+- PO-04 / W4 « rapport final envoyé à N2 et N3 » : lien vers le rapport final PDF pour le Rectorat, le doyen, l’organisateur et le N4.
+- Le CDC ne parle pas d’objectifs annuels : ajout conservé, géré par le Rectorat et l’administrateur seulement.
 
 ## Phase 9 — vérifications exécutées (4 décembre 2026)
 
@@ -88,7 +93,6 @@ Conservé volontairement : libellés, messages d’erreur, consignes de format (
 
 ## Points ouverts
 
-- Le cahier des charges officiel (PDF) n’a pas encore été transmis : à relire dès réception pour confirmer la conformité.
 - Les espaces connectés (`/espace`), la connexion et le compte restent en français, comme le contenu saisi par les organisateurs (titre anglais affiché quand il existe).
 - Les étudiants sans e-mail enregistré ne peuvent pas utiliser « Mot de passe oublié » (réinitialisation par e-mail) ; leur compte est géré par l’université.
 - La création de compte en ligne est réservée aux comptes externes ; les comptes étudiants et du personnel viennent de la base de l’université.
