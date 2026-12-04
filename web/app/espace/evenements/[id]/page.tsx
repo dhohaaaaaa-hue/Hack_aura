@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { CommitteePanel } from '@/components/events/committee-panel'
 import { CfpPanel } from '@/components/review/cfp-panel'
 import { RegistrationsPanel } from '@/components/registration/registrations-panel'
+import { PostEventPanel } from '@/components/postevent/post-event-panel'
 import { EventTimeline } from '@/components/events/event-timeline'
 import { ValidationPanel } from '@/components/events/validation-panel'
 import { Alert, Badge, Button, ButtonLink, Card, PageTitle, Spinner } from '@/components/ui'
@@ -150,6 +151,7 @@ function EventPageInner() {
             <CommitteePanel ev={ev} onChange={setEv} />
             {p?.manage && ev.status === 'APPROVED' && <CfpPanel ev={ev} onSaved={() => api<EventDto>(`/events/${id}`).then(setEv)} />}
             {p?.registrations && ev.status === 'APPROVED' && <RegistrationsPanel eventId={ev.id} slug={ev.slug} canIssue={p.issueCertificates} />}
+            {p?.registrations && ev.status === 'APPROVED' && <PostEventPanel eventId={ev.id} slug={ev.slug} />}
           </div>
           <Card title="Suivi de la validation">
             <EventTimeline ev={ev} />

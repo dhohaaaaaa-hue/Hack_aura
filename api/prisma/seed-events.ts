@@ -261,6 +261,18 @@ async function seedSubmissions(ctx: any, eventId: string) {
   }
   await prisma.submission.update({ where: { id: subs[0].id }, data: { status: 'ACCEPTED', decisionNote: 'Acceptée pour une présentation orale.', decidedAt: daysFromNow(-1) } })
   await prisma.submission.update({ where: { id: subs[1].id }, data: { status: 'MINOR_REVISION', decisionNote: 'Merci d’intégrer les remarques des évaluateurs.', decidedAt: daysFromNow(-1) } })
+  for (const i of [2, 4]) await prisma.submission.update({ where: { id: subs[i].id }, data: { status: 'ACCEPTED', decisionNote: 'Acceptée pour une session de posters.', decidedAt: daysFromNow(-1) } })
+  // Versions finales déposées pour deux des trois communications acceptées (M7, bonus).
+  for (const i of [0, 2]) {
+    const s = subs[i]
+    const pdf = await buildPdf((doc) => {
+      doc.fontSize(16).text(PAPERS[i][0])
+      doc.moveDown().fontSize(10).text('Version finale — texte de démonstration.')
+      doc.moveDown().fontSize(11).text(PAPERS[i][1])
+      doc.addPage().text('2. Méthode et résultats — texte de démonstration.')
+    })
+    await prisma.submission.update({ where: { id: s.id }, data: { finalKey: await saveFile('finals', pdf), finalName: `version-finale-${s.number}.pdf`, finalAt: daysFromNow(0) } })
+  }
 }
 
 // ───────── 30 inscriptions sur 3 catégories (CDC § 6) ─────────
@@ -281,6 +293,7 @@ const PEOPLE: Array<[string, string, string]> = [
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function seedRegistrations(ctx: any, eventId: string) {
   const { users } = ctx
+  await prisma.event.update({ where: { id: eventId }, data: { accommodationQuota: 20, accommodationInfo: 'Résidence universitaire Sidi Amar, chambres individuelles, navette vers le campus.' } })
   const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId }, include: { fees: true } })
   const price = (c: Category) => ev.fees.find((f) => f.category === c)!.amount
   const ascii = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '')
@@ -331,6 +344,7 @@ async function seedRegistrations(ctx: any, eventId: string) {
       completedAt: at,
     })
     if (i % 8 === 3 || i >= 27) await prisma.transaction.create({ data: tx('FAILED', new Date(createdAt.getTime() + 5 * 60_000), 'Paiement refusé par la banque (solde insuffisant)') })
+    if (paid && i % 4 !== 1 && i < 23) await prisma.accommodation.create({ data: { eventId, registrationId: reg.id, nights: 2 + (i % 2) } })
     if (paid) {
       await prisma.transaction.create({ data: tx('SUCCEEDED', paidAt) })
       await prisma.document.create({ data: { kind: 'RECEIPT', eventId, registrationId: reg.id, verificationCode: randomCode(12), createdAt: paidAt } })

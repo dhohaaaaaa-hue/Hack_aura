@@ -19,7 +19,7 @@ import { cfpIsOpen } from './public.js'
 /** M3 — appel à communications, soumissions, double aveugle (CO-01 à CO-04). */
 export const submissionsRouter = Router()
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1 } })
+export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1 } })
 
 export const STATUS_LABELS = { SUBMITTED: 'Soumise', UNDER_REVIEW: 'En évaluation', ACCEPTED: 'Acceptée', REJECTED: 'Refusée', MINOR_REVISION: 'Révision mineure' } as const
 
@@ -108,6 +108,7 @@ export function serializeSubmission(s: FullSubmission, rel: Relation, user: Curr
     decisionNote: decided ? s.decisionNote : null,
     authors: s.authors.map((a) => ({ fullName: a.fullName, email: a.email, affiliation: a.affiliation })),
     fileName: s.files[0]?.originalName ?? null,
+    final: s.finalKey ? { name: s.finalName, at: s.finalAt } : null,
   }
   if (rel === 'author') {
     return {

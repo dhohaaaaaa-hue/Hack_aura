@@ -19,6 +19,7 @@ import { gatewayRouter } from './modules/gateway.js'
 import { documentsRouter } from './modules/documents.js'
 import { attendanceRouter } from './modules/attendance.js'
 import { dashboardRouter } from './modules/dashboard.js'
+import { postEventRouter } from './modules/postevent.js'
 
 export function createApp() {
   const app = express()
@@ -38,7 +39,7 @@ export function createApp() {
 
   const api = Router()
   api.use(authenticate, csrfGuard)
-  for (const r of [authRouter, referentialRouter, eventsRouter, committeeRouter, publicRouter, submissionsRouter, reviewsRouter, filesRouter, registrationsRouter, gatewayRouter, documentsRouter, attendanceRouter, dashboardRouter]) api.use(r)
+  for (const r of [authRouter, referentialRouter, eventsRouter, committeeRouter, publicRouter, submissionsRouter, reviewsRouter, filesRouter, registrationsRouter, gatewayRouter, documentsRouter, attendanceRouter, dashboardRouter, postEventRouter]) api.use(r)
   api.use((_req, _res, next) => next(notFound('Route inconnue.')))
   app.use('/api', api)
   app.use(errorHandler)

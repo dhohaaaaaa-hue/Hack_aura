@@ -4,6 +4,7 @@ import { Award, CheckCircle2, CreditCard, Download, IdCard, RotateCcw, XCircle }
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
+import { AccommodationCard } from '@/components/registration/accommodation-card'
 import { SiteHeader } from '@/components/site-header'
 import { Alert, Badge, Button, Card, Spinner, Timeline, cx } from '@/components/ui'
 import { api, date, download, errorText, money } from '@/lib/api'
@@ -153,6 +154,7 @@ function RegistrationView() {
               </p>
             </Card>
           )}
+          {paid && r.relation === 'owner' && !r.eventOver && <AccommodationCard id={r.id} accessKey={key} />}
           {!paid ? (
             <Card title={r.transactions.length ? 'Relancer le paiement' : 'Payer mon inscription'} description={`Montant : ${money(r.amount)} — paiement sécurisé sur la passerelle (simulée pour la démonstration).`}>
               <fieldset>

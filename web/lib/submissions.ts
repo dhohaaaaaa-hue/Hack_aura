@@ -35,6 +35,7 @@ export interface SubmissionDto {
   decisionNote?: string | null
   authors?: Array<{ fullName: string; email: string; affiliation: string }>
   fileName?: string | null
+  final?: { name: string | null; at: string } | null
   reviewProgress?: { assigned: number; done: number }
   reviews?: Review[]
   submitter?: string

@@ -10,7 +10,7 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | 4 | M3 appel à communications et évaluation en double aveugle | Terminé |
 | 5 | M4 inscriptions et paiement simulé | Terminé |
 | 6 | M5 badges QR et attestations | Terminé |
-| 7 | Tableau de bord N1/N2/N3 (fait), puis bonus M6, M7, BIB, ASJP, rapport final | En cours |
+| 7 | Tableau de bord N1/N2/N3 et bonus M6, M7, BIB, ASJP, rapport final | Terminé |
 
 ## Phase 1 — vérifications
 
@@ -103,4 +103,18 @@ L’ancienne version (Next.js + Express, PR #1) reste dans l’historique Git et
 | Événements des enseignants, avis et décisions N2/N3 (échanges de validation), inscriptions d’étudiants, historique horodaté | sections du tableau de bord, testées par l’API |
 
 `cd api && npm test` : 60/60.
+
+## Phase 7 — bonus : vérifications
+
+| Exigence | Preuve |
+|---|---|
+| IN-07 hébergement en résidence, quota respecté | `api/test/bonus.test.ts` : quota non réductible sous les réservations, dernière place disputée par deux demandes simultanées → une seule obtenue (verrou), inscription impayée refusée, libération ; Chromium : réservation par l’étudiant |
+| PO-01 versions finales et livre d’actes (PDF avec sommaire) | dépôt par l’auteur d’une communication acceptée seulement (PDF vérifié) ; actes : couverture, sommaire avec numéros de page, articles, pagination ; Chromium : dépôt par l’autrice USTHB, génération et téléchargement (7 pages) |
+| PO-02 archivage BIB (API simulée) | `POST /api/mock/bib/records` ; cote et notice bibliographique, empreinte SHA-256 du PDF |
+| PO-03 transmission ASJP (API simulée) | `POST /api/mock/asjp/submissions` ; uniquement après BIB, DOI de test `10.5555/…`, idempotent |
+| PO-04 rapport final automatique (participatif, financier, scientifique), envoyé à N2 et N3 | test des chiffres et des droits (doyen de la faculté oui, autre doyen non) ; envoi après l’événement seulement, notification au doyen et au rectorat |
+| Révision mineure avec nouvelle version (bonus CO-08) | non fait |
+| Réservation des salles R (bonus EV) | non fait |
+
+`cd api && npm test` : 63/63. `cd web && npx next build` : OK.
 

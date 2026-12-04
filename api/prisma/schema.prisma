@@ -199,6 +199,10 @@ model Event {
   reviewersPerSubmission  Int       @default(2)
   program                 String    @default("")
 
+  // M6 — hébergement en résidence universitaire (IN-07, bonus)
+  accommodationQuota      Int       @default(0)
+  accommodationInfo       String    @default("")
+
   submittedAt DateTime?
   publishedAt DateTime?
   createdAt   DateTime  @default(now())
@@ -212,6 +216,8 @@ model Event {
   submissions   Submission[]
   registrations Registration[]
   documents     Document[]
+  accommodations Accommodation[]
+  proceedings   Proceedings?
 }
 
 enum ValidationLevel {
@@ -321,6 +327,9 @@ model Submission {
   status        SubmissionStatus @default(SUBMITTED)
   decisionNote  String?
   decidedAt     DateTime?
+  finalKey      String?          // version finale (M7, PO-01), déposée après acceptation
+  finalName     String?
+  finalAt       DateTime?
   createdAt     DateTime         @default(now())
   authors       SubmissionAuthor[]
   files         SubmissionFile[]
@@ -427,6 +436,7 @@ model Registration {
   createdAt       DateTime           @default(now())
   transactions    Transaction[]
   documents       Document[]
+  accommodation   Accommodation?
 
   @@unique([eventId, email])
 }
@@ -477,4 +487,36 @@ model Document {
   createdAt        DateTime     @default(now())
 
   @@unique([kind, registrationId])
+}
+
+// ───────────── Bonus : M6 hébergement, M7 post-événement ─────────────
+
+/// Place réservée en résidence universitaire : une par inscription, dans la limite du quota de l'événement.
+model Accommodation {
+  id             String       @id @default(cuid())
+  eventId        String
+  event          Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationId String       @unique
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  nights         Int
+  createdAt      DateTime     @default(now())
+}
+
+/// Livre d'actes généré, archivé dans BIB et transmis à ASJP (API simulées).
+model Proceedings {
+  id          String    @id @default(cuid())
+  eventId     String    @unique
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  storageKey  String
+  pages       Int
+  papers      Int
+  isbn        String
+  generatedAt DateTime  @default(now())
+  bibId       String?
+  bibCitation String?
+  bibAt       DateTime?
+  asjpId      String?
+  doi         String?
+  asjpAt      DateTime?
+  reportSentAt DateTime?
 }

@@ -46,6 +46,7 @@ Mot de passe commun : **`demo1234`** (liste cliquable sur la page de connexion).
 - **Journée d’étude Cybersécurité** (aujourd’hui) : pour essayer le scan des badges avec le compte ATS. L’étudiant de démo y est inscrit et payé, mais pas encore pointé.
 - **Séminaire Méthodes numériques** (il y a 20 jours) : 6 présents, attestations disponibles (l’organisatrice peut délivrer les 2 restantes).
 - Dossiers en attente N2, en attente N3, refusé et brouillon pour le circuit de validation.
+- Bonus : 20 places en résidence pour la CIIA (17 réservées), 3 communications acceptées dont 2 avec version finale (livre d’actes, BIB, ASJP et rapport final depuis la fiche de l’événement).
 
 Paiement simulé : seules les cartes de test affichées sur la passerelle sont acceptées (`4242 4242 4242 4242` succès, `4000 0000 0000 0002` refus, `4000 0000 0000 0119` pas de réponse). Le scan par la caméra du navigateur demande HTTPS (ou `localhost`) ; sinon, l’appareil photo du téléphone ouvre directement le lien contenu dans le QR Code.
 

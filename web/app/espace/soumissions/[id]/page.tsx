@@ -3,6 +3,7 @@
 import { Download, FileText } from 'lucide-react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
+import { FinalVersion } from '@/components/review/final-version'
 import { ReviewCard } from '@/components/review/review-cards'
 import { Alert, Badge, Button, Card, PageTitle, Spinner, Timeline } from '@/components/ui'
 import { api, date, download, errorText } from '@/lib/api'
@@ -53,6 +54,7 @@ function SubmissionPage() {
         )}
         <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
           <div className="flex flex-col gap-4">
+            {s.status === 'ACCEPTED' && <FinalVersion id={s.id} final={s.final} onDone={() => api<SubmissionDto>(`/submissions/${id}`).then(setS)} />}
             {decided && (
               <Card title={`Décision : ${SUB_STATUS[s.status!].label}`} description={`Rendue le ${date(s.decidedAt, true)}`}>
                 {s.decisionNote && <p className="mb-3 text-sm">{s.decisionNote}</p>}
