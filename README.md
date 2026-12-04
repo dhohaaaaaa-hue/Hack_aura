@@ -1,123 +1,158 @@
-# R6 — Manifestations scientifiques
+# R6 — Manifestations scientifiques (UBMA)
 
-Plateforme qui fait vivre une manifestation universitaire de bout en bout : proposition et validation de l’événement (faculté N2 puis rectorat N3), page publique générée automatiquement, appel à communications avec évaluation en double aveugle, inscriptions payantes (passerelle simulée), badges et attestations avec QR Code vérifiable, puis actes.
+Plateforme de gestion des manifestations scientifiques de l’Université Badji Mokhtar – Annaba : proposition et validation des événements (avis N1/N4, décanat N2, rectorat N3), page publique, appel à communications avec évaluation en double aveugle, inscriptions avec paiement simulé, badges QR, contrôle des présences, attestations vérifiables, hébergement (M6) et actes/archivage (M7).
 
-Deux applications **séparées** servies par le même serveur :
-
-| | URL | Rôle |
+| Application | Technologies | Port |
 |---|---|---|
-| **Site public** | `/` | Liste des manifestations, page de chaque événement (FR/EN), inscription sans compte, paiement, suivi, vérification des documents |
-| **Tableau de bord** | `/dashboard/` | Espace privé de tous les profils, avec **une seule page de connexion** |
-| API + Swagger | `/api/docs` | Documentation OpenAPI, y compris le mock de paiement |
+| `frontend/` | Next.js 16, React 19, TypeScript, Tailwind 4, shadcn/ui, Lucide, Recharts | 3000 |
+| `backend/` | Node 22, Express 5, Prisma 7, PostgreSQL 16, Zod 4, OpenAPI/Swagger | 4000 |
+| MailHog | Boîte de réception de test (tous les e-mails de la plateforme) | 8025 |
 
-## Installation en une commande
+Le frontend appelle l’API sur le même domaine (`/api/*`, réécrit par Next vers le backend) : aucun secret ni identifiant de base n’est présent côté navigateur.
 
-Prérequis : Node.js ≥ 22.5.
-
-```bash
-npm run demo
-```
-
-Cette commande installe les dépendances, construit le tableau de bord, génère la base de démonstration et démarre le serveur sur http://localhost:3000.
-
-Avec Docker (et MailHog pour consulter les e-mails sur http://localhost:8025) :
+## Démarrage rapide (Docker)
 
 ```bash
+cp .env.example .env    # puis remplacez POSTGRES_PASSWORD et JWT_SECRET
 docker compose up --build
 ```
 
-Autres commandes : `npm test` (tests), `npm run seed` (réinitialise la base ; arrêtez le serveur avant), `npm run dev:dashboard` (développement du tableau de bord avec rechargement à chaud).
+- Plateforme : http://localhost:3000
+- API et documentation Swagger : http://localhost:4000/api/docs
+- E-mails envoyés (MailHog) : http://localhost:8025
 
-## Identifiants
+Au premier démarrage, l’API applique les migrations puis charge le jeu de démonstration **si la base est vide** (les redémarrages suivants conservent les données). `SEED_DEMO_DATA=false` désactive ce chargement.
 
-Une seule page de connexion accepte deux formats d’identifiant :
+## Développement local
 
-- **Étudiants** : matricule = **année d’inscription + 8 chiffres aléatoires**, par exemple `202348291037` (promotion 2023). La base de démonstration contient 281 étudiants, promotions 2019 à 2025.
-- **Enseignants, personnels et membres externes** : **adresse e-mail**, par exemple `k.benali@univ-demo.dz`. Les adresses des 40 enseignants sont générées sous la forme `initiale.nom@univ-demo.dz`.
+Prérequis : Node.js 22, pnpm, PostgreSQL 16.
 
-Les participants externes s’inscrivent **sans compte** depuis la page publique. Les auteurs externes peuvent créer un compte, et les membres externes du comité activent leur espace via un lien d’invitation.
+```bash
+# API
+cd backend
+cp .env.example .env              # adaptez DATABASE_URL et JWT_SECRET
+npm ci
+npx prisma migrate deploy
+npm run db:seed                   # jeu de démonstration (vide puis recharge la base)
+npm run dev                       # http://localhost:4000
 
-### Comptes de démonstration (mot de passe : `demo1234`)
-
-| Profil | Identifiant |
-|---|---|
-| N4 Directeur de laboratoire (organisateur) | `k.benali@univ-demo.dz` |
-| A2 Enseignante, présidente du comité CIIA | `a.haddad@univ-demo.dz` |
-| A2 Enseignant évaluateur | `y.mansouri@univ-demo.dz` |
-| Évaluateur externe | `m.taleb@uhp-demo.dz` |
-| Auteure externe | `s.laurent@ims-demo.org` |
-| N2 Doyen | `r.bouzid@univ-demo.dz` |
-| N3 Rectorat | `l.amrani@univ-demo.dz` |
-| N1 Chef de département | `n.ferhat@univ-demo.dz` |
-| A3 Personnel ATS (contrôle des badges) | `s.kaci@univ-demo.dz` |
-| A1 Étudiante | `202348291037` |
-
-Les comptes sont aussi proposés en un clic sur la page de connexion.
-
-## Jeu de données
-
-- **CIIA 2027**, conférence internationale en cours d’appel : 4 thèmes, comité de 6 membres (dont 2 externes), 12 soumissions de 3 établissements, 30 inscrits répartis sur les 3 catégories.
-- Un **séminaire** déjà clôturé, avec programme, présences et attestations, pour démontrer les actes, l’archivage BIB/ASJP et le rapport final.
-- Un **workshop** en attente de l’avis de la faculté (N2).
-
-## Scénario de démo imposé (≈ 7 min)
-
-1. `k.benali@…` → **Proposer une manifestation** : choisir « Journée d’étude ». La validation s’affiche en temps réel, le brouillon s’enregistre automatiquement et la salle est vérifiée auprès de R13. Puis **Soumettre la proposition**.
-2. `r.bouzid@…` (N2) → dossier → avis motivé favorable. Un refus renvoie le dossier à l’organisateur avec le motif.
-3. `l.amrani@…` (N3) → budget alloué et code budgétaire → **la page publique apparaît** sur `/`.
-4. Organisateur → onglet **Comité** : ajouter la présidente, des évaluateurs internes et externes (un membre externe reçoit une invitation).
-5. `s.laurent@ims-demo.org` → sur la page publique, **Soumettre une communication** → numéro et accusé de réception en PDF.
-6. Présidente → **Tableau du président** → *Clôturer l’appel et assigner* : 2 évaluateurs par soumission, aucun du même établissement qu’un auteur.
-7. Évaluateur → **Mes évaluations** : la fiche ne montre ni les auteurs ni leurs affiliations ; la note pondérée est calculée automatiquement.
-8. Présidente → **Accepter** : l’auteur reçoit la décision et le rapport anonymisé.
-9. Page publique → **S’inscrire** → passerelle simulée → *Refuser* (l’inscription reste en attente), puis réinscription avec le même e-mail (même référence, pas de doublon) → *Autoriser* → reçu et badge.
-10. `s.kaci@…` → **Contrôle des badges** (caméra du téléphone ou saisie du code) → accès autorisé.
-11. Organisateur → **Clôture et actes** → attestation délivrée → vérification sur `/verify/{code}` (QR Code).
-
-Ce même scénario est rejoué automatiquement par `server/test/scenario.test.js`.
-
-## Couverture du cahier des charges
-
-| Exigence | Où |
-|---|---|
-| EV-01 Proposition, validation temps réel, brouillon sauvegardé | Tableau de bord › Proposer une manifestation |
-| EV-02 Circuit N2 → N3, avis motivé, code budgétaire, refus avec motif | Fiche manifestation (doyen, rectorat) |
-| EV-03 Comité interne et externe, invitation | Onglet Comité |
-| EV-04 Page publique après N3, sans connexion, FR/EN | `/e/{slug}` |
-| EV-05 *(bonus)* Disponibilité des salles R13 | Formulaire (mock R13) |
-| EV-06 *(bonus)* Programme construit à partir des acceptés | Onglet Programme, puis page publique |
-| CO-01 Soumissions refusées après la date limite | Contrôle côté serveur |
-| CO-02 Soumission avec PDF, numéro et accusé | `/dashboard/submit/{id}` |
-| CO-03 Assignation automatique (N configurable, charge équilibrée, conflits exclus) | `services/assignment.js` + clôture automatique |
-| CO-04 Double aveugle côté serveur, y compris dans l’API | `/api/reviews/{id}` (liste blanche de champs) |
-| CO-05 Critères pondérés, commentaires aux auteurs et confidentiel | Grille d’évaluation |
-| CO-06 Tableau du président, décisions, relances | `/dashboard/events/{id}/evaluation` |
-| CO-07 Décision et rapport anonymisé (PDF) | Espace auteur |
-| CO-08 *(bonus)* Version révisée liée à l’originale | Espace auteur |
-| IN-01 Tarif selon la catégorie | Formulaire d’inscription public |
-| IN-02 Paiement simulé, échec sans doublon, webhook idempotent | `/mock/gateway`, `/api/payments/webhook` |
-| IN-03 Reçu PDF (montant, date, transaction) | Suivi de l’inscription |
-| IN-04 Badge PDF + QR, scan ATS | Contrôle des badges |
-| IN-05 Attestation PDF + QR, page de vérification | `/verify/{code}` |
-| IN-06 *(bonus)* Export CSV, présents / inscrits | Onglet Inscriptions |
-| IN-07 *(bonus)* Hébergement avec quota | Formulaire d’inscription |
-| PO-01..04 *(bonus)* Livre d’actes, BIB, ASJP, rapport final | Onglet Clôture et actes |
-
-## Architecture
-
-```
-server/        Node.js + Express, SQLite (node:sqlite)
-  src/routes/  API REST (auth, events, submissions/reviews, registrations/payments, misc, mocks)
-  src/services/ règles métier : assignment, payments, pdf, scoring, events, notify, audit, security
-  src/site/    site public rendu côté serveur (avec micro-cache)
-  openapi.yaml documentation de l’API
-  test/        tests node:test (unitaires + scénario de bout en bout)
-dashboard/     React 18 + TypeScript + Vite (application séparée, servie sous /dashboard)
-docs/schema.md schéma de la base de données
+# Frontend (autre terminal)
+cd frontend
+pnpm install
+pnpm dev                          # http://localhost:3000 (BACKEND_URL=http://localhost:4000 par défaut)
 ```
 
-**Sécurité** : cookie de session httpOnly (JWT) ; mots de passe hachés (bcrypt) ; droits contrôlés côté serveur selon la matrice RBAC (`rbac.js`) ; PDF des soumissions servis par URL signée HMAC valable 10 minutes ; webhook de paiement signé ; aucune donnée de carte saisie ; journal horodaté de toutes les validations, décisions, paiements et pointages.
+## Comptes de démonstration
 
-**Notifications** : in-app, plus e-mail si `SMTP_HOST` est défini (MailHog dans `docker-compose.yml`).
+Mot de passe commun : **`demo1234`**. Les comptes sont aussi proposés en un clic sur la page de connexion.
 
-**Variables d’environnement** : `PORT`, `BASE_URL` (utilisée dans les QR Codes), `JWT_SECRET`, `URL_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `DB_FILE`, `UPLOAD_DIR`.
+| Profil | E-mail |
+|---|---|
+| Organisateur | `a.bouzid@univ-annaba.dz` |
+| Directeur de laboratoire (N4, peut proposer) | `n.farah@univ-annaba.dz` |
+| Chef de département (N1, avis) | `chef.info@univ-annaba.dz` |
+| Doyen (N2) | `doyen.fsi@univ-annaba.dz` |
+| Rectorat (N3) | `vrpg@univ-annaba.dz` |
+| Président(e) du comité scientifique | `k.benmerzoug@univ-annaba.dz` |
+| Évaluateur interne | `r.hamdi@univ-annaba.dz` |
+| Évaluatrice externe (Lyon) | `s.laurent@univ-lyon.fr` |
+| Évaluateur externe (Sfax) | `a.chaouch@usf.tn` |
+| Auteur externe (Guelma) | `w.mansouri@univ-guelma.dz` |
+| Participant | `y.merabet@univ-annaba.dz` |
+| Agent ATS (accueil, scan des badges) | `n.belaid@univ-annaba.dz` |
+| Administrateur | `admin@univ-annaba.dz` |
+
+Un même compte peut cumuler plusieurs espaces (par exemple organisateur et président du comité) : le menu du profil propose « Changer d’espace ». Les rôles sont **toujours** déterminés par le serveur.
+
+Cartes de test de la passerelle simulée : `4242 4242 4242 4242` (accepté), `4000 0000 0000 0002` (refusé, fonds insuffisants), `4000 0000 0000 0119` (sans réponse puis échec).
+
+## Scénario du jury (22 étapes)
+
+Le scénario officiel est automatisé deux fois :
+
+1. **Via l’API** (`backend/test/scenario.test.ts`), dans la suite de tests : `cd backend && npm test`.
+2. **Dans un vrai navigateur, à travers l’interface** (`e2e/jury-scenario.mjs`, Playwright) :
+
+   ```bash
+   cd backend && npm ci && cd ../e2e    # le script génère son PDF de test avec pdfkit (backend)
+   npm install && npx playwright install chromium
+   node jury-scenario.mjs http://localhost:3000     # API et frontend démarrés, base de démonstration chargée
+   ```
+
+   Chaque étape produit une capture dans `e2e/out/` et le bilan dans `e2e/out/results.json`. Le script crée ses propres données (titres suffixés) : il peut être rejoué sans réinitialiser la base.
+
+| # | Étape | Écran |
+|---|---|---|
+| 1–2 | Le directeur de laboratoire crée une journée d’étude et la soumet | Espace › Nouvelle proposition |
+| (bonus) | Le chef de département émet un avis consultatif N1 | Espace › Avis à émettre |
+| 3 | Le doyen valide (N2) | Espace › Demandes à valider |
+| 4 | Le rectorat valide (N3), fixe le budget alloué et le code budgétaire | Espace › Demandes à valider |
+| 5 | La page publique est accessible sans compte | `/manifestations/<slug>` |
+| (préparation) | Comité de 5 membres dont 2 externes, publication de l’appel | Fiche de la manifestation |
+| 6 | Un auteur externe soumet un PDF (numéro unique + accusé de réception) | Espace › Nouvelle soumission |
+| 7–8 | Deux évaluateurs éligibles sont affectés automatiquement (aucun de l’établissement des auteurs) | Espace › Comité scientifique |
+| 9 | Les évaluateurs ne voient ni les auteurs ni leurs établissements (PDF anonymisé) | Espace › Articles assignés |
+| 10 | Les évaluateurs notent la grille pondérée | Formulaire d’évaluation |
+| 11 | Le président accepte la communication | Espace › Comité scientifique |
+| 12 | L’auteur télécharge le rapport anonymisé (Évaluateur A/B) | Espace › Mes soumissions |
+| 13 | Un participant s’inscrit sans compte | `/manifestations/<slug>/inscription` |
+| 14 | Premier paiement refusé, l’inscription est conservée | Étape Paiement |
+| 15–16 | Second paiement accepté, sans double débit (double clic compris) | Étape Paiement |
+| 17–18 | Reçu PDF et badge QR téléchargés | Étape Confirmation |
+| 19–20 | L’agent ATS enregistre la présence, un second passage est détecté | Espace › Contrôle des présences |
+| 21 | Émission des attestations, téléchargement par le participant | Fiche de la manifestation / Confirmation |
+| 22 | Vérification publique de l’attestation, sans données privées | `/verification?code=…` |
+
+## Modules
+
+| Module | Contenu |
+|---|---|
+| M1 Manifestations et validation | Dossier en 4 étapes, pièces justificatives, circuit N2 → N3 avec historique horodaté, demandes de corrections, refus motivé, avis consultatifs N1/N4, budget alloué et code budgétaire |
+| M2 Pages publiques | Accueil (chiffres réels), agenda, page de chaque manifestation (version anglaise pour les manifestations internationales), métadonnées SEO |
+| M3 Appel à communications et évaluation | Comité (membres internes/externes, invitations), critères pondérés, soumission PDF anonymisée (métadonnées supprimées), affectation automatique avec conflits d’intérêts, double aveugle, décisions, versions révisées, rapport anonymisé |
+| M4 Inscriptions et paiement | 4 catégories tarifaires, inscription avec ou sans compte, passerelle CIB/Edahabia simulée avec clé d’idempotence, historique des tentatives, reçu PDF |
+| M5 Badges, présences, attestations | Badge PDF avec QR, scan caméra (BarcodeDetector ou jsQR) ou saisie, anti-doublon, attestations PDF avec QR, vérification publique, export CSV, rapport final |
+| M6 Hébergement (bonus) | Hébergements partenaires, réservations liées aux inscriptions, validation et taux d’occupation |
+| M7 Actes et archivage (bonus) | DOI, génération des actes (PDF, BibTeX), dépôts BIB/ASJP simulés |
+
+## Sécurité
+
+- Session par cookie `httpOnly` (`SameSite=Lax`, `Secure` en production) signée par JWT et adossée à une table de sessions révocables ; changement ou réinitialisation de mot de passe = révocation des autres sessions.
+- Mots de passe hachés avec bcrypt (coût 12) ; politique de mot de passe vérifiée par le serveur.
+- Protection CSRF : en-tête `X-R6-Client` exigé sur toute requête modifiante.
+- Contrôle d’accès côté serveur sur chaque route (rôle actif de la session, rattachement à la faculté, au laboratoire ou au comité). Le rôle envoyé par le navigateur n’est jamais pris en compte sans vérification.
+- Validation de toutes les entrées avec Zod ; erreurs normalisées `{ error: { code, message, details } }`.
+- Limitation des tentatives de connexion échouées (10 par IP sur 15 minutes, configurable) et des demandes de réinitialisation (5 par IP sur 15 minutes) ; réponse identique que le compte existe ou non.
+- Fichiers stockés hors du dossier public, servis après contrôle d’accès ; PDF vérifiés (signature `%PDF-`) et anonymisés pour les évaluateurs.
+- Paiement : aucun numéro de carte stocké (seuls les 4 derniers chiffres simulés), clé d’idempotence contre les doubles débits.
+- Accès sans compte par jeton aléatoire, dont seul le hachage est conservé.
+- Vérification publique des documents : titulaire masqué (« Lina H. »), aucune adresse ni établissement exposés.
+- Journal d’audit des actions sensibles ; en-têtes de sécurité via Helmet.
+
+## Qualité
+
+| Commande | Dossier | Contenu |
+|---|---|---|
+| `npm test` | `backend/` | 44 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
+| `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
+| `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/` | ESLint (config Next), TypeScript, build de production |
+| `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |
+
+Les tests backend utilisent la base définie par `TEST_DATABASE_URL` (par défaut `postgresql://r6:r6pass@localhost:5432/r6_test`).
+
+## Arborescence
+
+```
+backend/    API Express : src/modules (une route par module fonctionnel), src/common (auth, PDF, stockage, e-mails),
+            prisma/ (schéma, migrations, jeu de démonstration), test/
+frontend/   Application Next.js d’origine : app/ (routes), components/, lib/ (store, client API, libellés)
+e2e/        Scénario du jury dans le navigateur
+docs/       Schéma de la base de données
+PROGRESS.md Suivi des phases de développement
+```
+
+## Limites connues
+
+- La passerelle de paiement, les dépôts BIB/ASJP et l’attribution des DOI sont **simulés** (aucun service externe contacté).
+- Les e-mails partent vers MailHog en démonstration ; configurez `SMTP_*` pour un vrai serveur.
+- Le cahier des charges officiel (PDF) n’a pas encore été fourni : la conformité a été établie à partir de la description du projet et du scénario du jury.

@@ -50,7 +50,8 @@ export function outcomeForCard(card: string): SimulatedOutcome {
   return 'success'
 }
 
-const FAILURE_REASONS = ['Fonds insuffisants', 'Transaction refusée par la banque émettrice', 'Code de confirmation (3-D Secure) incorrect']
+/** Motif fixe pour la carte de test …0002, afin que la démonstration soit reproductible. */
+const FAILURE_REASON = 'Fonds insuffisants. Aucun montant n’a été débité.'
 
 export async function ensureDocuments(registrationId: string, eventId: string, kinds: Array<'RECEIPT' | 'BADGE' | 'CERTIFICATE'>, db = prisma) {
   for (const kind of kinds) {
@@ -122,7 +123,7 @@ export async function pay(input: PayInput) {
   const status = outcome === 'success' ? 'SUCCEEDED' : outcome === 'failure' ? 'FAILED' : 'TIMEOUT'
   const reason =
     outcome === 'failure'
-      ? FAILURE_REASONS[crypto.randomInt(FAILURE_REASONS.length)]
+      ? FAILURE_REASON
       : outcome === 'pending'
         ? 'La passerelle n’a pas répondu dans le délai imparti. Aucun montant n’a été débité.'
         : undefined

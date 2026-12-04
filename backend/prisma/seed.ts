@@ -37,7 +37,10 @@ const code = (n: number) => Array.from({ length: n }, () => 'ABCDEFGHJKMNPQRSTUV
 async function reset() {
   const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`
   await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`)
-  await fs.rm(path.resolve(config.storageDir), { recursive: true, force: true })
+  // On vide le contenu sans supprimer le dossier lui-même (point de montage d'un volume Docker).
+  const storageRoot = path.resolve(config.storageDir)
+  await fs.mkdir(storageRoot, { recursive: true })
+  for (const entry of await fs.readdir(storageRoot)) await fs.rm(path.join(storageRoot, entry), { recursive: true, force: true })
 }
 
 function manuscript(title: string, authors: string[], affiliation: string, abstract: string, anonymous = true): Promise<Buffer> {
@@ -72,7 +75,7 @@ async function main() {
   const ubma = await prisma.institution.create({ data: { name: 'Université Badji Mokhtar – Annaba', acronym: 'UBMA', city: 'Annaba', isHost: true } })
   const guelma = await prisma.institution.create({ data: { name: 'Université 8 Mai 1945 – Guelma', acronym: 'UG', city: 'Guelma' } })
   const usthb = await prisma.institution.create({ data: { name: 'Université des Sciences et de la Technologie Houari Boumediene', acronym: 'USTHB', city: 'Alger' } })
-  const constantine = await prisma.institution.create({ data: { name: 'Université Frères Mentouri – Constantine 1', acronym: 'UFMC1', city: 'Constantine' } })
+  await prisma.institution.create({ data: { name: 'Université Frères Mentouri – Constantine 1', acronym: 'UFMC1', city: 'Constantine' } })
   const lyon = await prisma.institution.create({ data: { name: 'Université de Lyon', acronym: 'UdL', city: 'Lyon', country: 'France' } })
   const sfax = await prisma.institution.create({ data: { name: 'Université de Sfax', acronym: 'USF', city: 'Sfax', country: 'Tunisie' } })
   await prisma.institution.create({ data: { name: 'Centre de Recherche sur l’Information Scientifique et Technique', acronym: 'CERIST', city: 'Alger', kind: 'RESEARCH_CENTER' } })

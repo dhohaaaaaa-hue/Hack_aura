@@ -1,0 +1,74 @@
+# Plateforme R6 — Manifestations scientifiques (UBMA)
+# Démarrage : cp .env.example .env && docker compose up --build
+#   Frontend  http://localhost:3000
+#   API       http://localhost:4000/api   (documentation Swagger : /api/docs)
+#   MailHog   http://localhost:8025       (tous les e-mails envoyés par la plateforme)
+name: r6-manifestations
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-r6}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: ${POSTGRES_DB:-r6}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-r6} -d ${POSTGRES_DB:-r6}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    restart: unless-stopped
+    ports:
+      - '8025:8025'
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mailhog:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-r6}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-r6}
+      JWT_SECRET: ${JWT_SECRET:?Définissez JWT_SECRET (32 caractères minimum) dans .env}
+      NODE_ENV: production
+      PORT: 4000
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      CORS_ORIGINS: ${PUBLIC_URL:-http://localhost:3000}
+      # Démonstration en HTTP local ; passer à true derrière HTTPS
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      STORAGE_DIR: /data/storage
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      MAIL_FROM: ${MAIL_FROM:-R6 Manifestations scientifiques <no-reply@univ-annaba.dz>}
+      AUTH_FAILURE_LIMIT: ${AUTH_FAILURE_LIMIT:-10}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+    volumes:
+      - storage:/data/storage
+    ports:
+      - '4000:4000'
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:4000
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:4000
+    ports:
+      - '3000:3000'
+
+volumes:
+  db-data:
+  storage:

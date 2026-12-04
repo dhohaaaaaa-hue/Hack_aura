@@ -27,10 +27,21 @@ export const authRouter = Router()
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
-  limit: config.isTest ? 1000 : 20,
+  limit: config.authFailureLimit,
+  // Seuls les échecs comptent : une démonstration qui change souvent de compte n'est pas bloquée.
+  skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: { code: 'RATE_LIMITED', message: 'Trop de tentatives. Réessayez dans quelques minutes.' } },
+})
+
+/** Demandes de réinitialisation : toujours comptées (la réponse est identique, succès ou non). */
+const resetRequestLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: config.isTest ? 1000 : 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMITED', message: 'Trop de demandes. Réessayez dans quelques minutes.' } },
 })
 
 const roleTitles: Record<UiRole, string> = {
@@ -206,7 +217,7 @@ route(
     tags: ['Authentification'],
     summary: 'Demander un lien de réinitialisation (réponse identique que le compte existe ou non)',
     auth: false,
-    pre: [loginLimiter],
+    pre: [resetRequestLimiter],
     body: z.object({ email: z.string().trim().toLowerCase().email() }),
   },
   async ({ body }) => {

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarX2, CheckCircle2, Loader2, QrCode, Receipt } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarX2, Award, CheckCircle2, Loader2, QrCode, Receipt } from 'lucide-react'
 import { toast } from 'sonner'
 import { PaymentPanel } from './payment-panel'
 import { EmptyState } from '@/components/shared/page-blocks'
@@ -25,7 +25,7 @@ const steps = ['Catégorie', 'Informations', 'Paiement', 'Confirmation']
 const CATEGORIES: ParticipantCategory[] = ['communicant', 'auditeur', 'etudiant', 'personnel']
 
 export function RegistrationFlow({ id }: { id: string }) {
-  const { user, ready, register } = useApp()
+  const { user, ready, register, registrations } = useApp()
   const params = useSearchParams()
   const { data: event, loading, error: loadError } = useApi<ScientificEvent>(`/public/events/${encodeURIComponent(id)}`)
   const requestedCategory = params.get('category') as ParticipantCategory | null
@@ -49,8 +49,10 @@ export function RegistrationFlow({ id }: { id: string }) {
   }
 
   // Reprise d'une inscription (lien reçu par e-mail ou inscription précédente depuis ce navigateur)
-  const ref = params.get('ref')
   const urlToken = params.get('token') ?? undefined
+  // Sans lien : inscription déjà effectuée à cette manifestation (compte ou ce navigateur), pour ne pas repartir de zéro.
+  const existing = registrations.find((r) => r.eventId === event?.id && r.status !== 'annulee')
+  const ref = params.get('ref') ?? existing?.reference
   useEffect(() => {
     if (!ref || !ready) return
     const t = urlToken ?? guestTokenFor(ref)
@@ -134,7 +136,7 @@ export function RegistrationFlow({ id }: { id: string }) {
   }
 
   const tokenHeaders = token ? { 'X-Registration-Token': token } : undefined
-  const dl = (kind: 'receipt' | 'badge', name: string) =>
+  const dl = (kind: 'receipt' | 'badge' | 'certificate', name: string) =>
     downloadFile(`/registrations/${encodeURIComponent(registration!.reference ?? registration!.id)}/${kind}`, name, { headers: tokenHeaders }).catch((err) =>
       toast.error('Téléchargement impossible', { description: errorMessage(err) }),
     )
@@ -262,6 +264,9 @@ export function RegistrationFlow({ id }: { id: string }) {
                 <Button className="h-10 px-4" onClick={() => dl('badge', `badge-${registration.badgeNumber}.pdf`)}><QrCode aria-hidden />Télécharger mon badge</Button>
                 {registration.payment && (
                   <Button variant="outline" className="h-10 px-4" onClick={() => dl('receipt', `recu-${registration.reference}.pdf`)}><Receipt aria-hidden />Télécharger le reçu</Button>
+                )}
+                {registration.documents?.certificate && (
+                  <Button variant="outline" className="h-10 px-4" onClick={() => dl('certificate', `attestation-${registration.reference}.pdf`)}><Award aria-hidden />Télécharger l’attestation</Button>
                 )}
                 {user && <Link href="/espace/inscriptions" className={cn(buttonVariants({ variant: 'ghost' }), 'h-10 px-4')}>Mes inscriptions</Link>}
               </div>

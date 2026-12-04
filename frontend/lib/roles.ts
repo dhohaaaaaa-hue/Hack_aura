@@ -89,6 +89,7 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
       title: 'Laboratoire',
       items: [
         { label: 'Manifestations du labo', href: '/espace/manifestations', icon: CalendarRange },
+        { label: 'Nouvelle proposition', href: '/espace/manifestations/nouvelle', icon: CalendarPlus },
         { label: 'Avis à émettre', href: '/espace/validations', icon: ClipboardCheck },
       ],
     },

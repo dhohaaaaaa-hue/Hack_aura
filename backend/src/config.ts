@@ -27,6 +27,8 @@ export const config = {
   cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : isProd,
   storageDir: process.env.STORAGE_DIR ?? './storage',
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB ?? 15),
+  /** Tentatives d'authentification échouées tolérées par IP sur 15 minutes (anti force brute). */
+  authFailureLimit: Number(process.env.AUTH_FAILURE_LIMIT ?? (isTest ? 1000 : 10)),
   smtp: {
     host: process.env.SMTP_HOST ?? '',
     port: Number(process.env.SMTP_PORT ?? 1025),
