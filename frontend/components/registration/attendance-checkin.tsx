@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertTriangle, Camera, CameraOff, CheckCircle2, Keyboard, Loader2, ScanLine, XCircle } from 'lucide-react'
-import { DemoNotice, PageHeader, SectionCard } from '@/components/shared/page-blocks'
+import { PageHeader, SectionCard } from '@/components/shared/page-blocks'
 import { SimpleSelect } from '@/components/shared/simple-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -211,10 +211,6 @@ export function AttendanceCheckin() {
                 </Button>
               </div>
             </form>
-            <DemoNotice label="Info">
-              Le badge PDF du participant contient le QR code à scanner ; le numéro de badge imprimé dessous peut être saisi manuellement. Une même
-              personne ne peut être pointée qu’une fois par jour.
-            </DemoNotice>
           </div>
         </SectionCard>
 

@@ -245,21 +245,21 @@ function LoginGate() {
           <div>
             <h1 className="text-2xl font-bold">Accès réservé</h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Connectez-vous pour accéder à votre espace, ou ouvrez directement l’un des comptes de démonstration.
+              Connectez-vous pour accéder à votre espace.
             </p>
           </div>
         </div>
         <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
           {demoAccounts.map((a) => (
-            <li key={a.email}>
+            <li key={a.identifier}>
               <button
                 type="button"
                 disabled={!!pending}
-                onClick={() => quickLogin(a.email)}
+                onClick={() => quickLogin(a.identifier)}
                 className="flex h-full w-full flex-col items-start gap-1 rounded-xl border bg-background p-4 text-left transition-colors hover:border-primary hover:bg-accent disabled:opacity-60"
               >
                 <span className="text-sm font-semibold text-foreground">{a.label}</span>
-                <span className="text-xs leading-relaxed text-muted-foreground">{pending === a.email ? 'Connexion…' : `${a.name} · ${roleDescriptions[a.role]}`}</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">{pending === a.identifier ? 'Connexion…' : `${a.name} · ${roleDescriptions[a.role]}`}</span>
               </button>
             </li>
           ))}

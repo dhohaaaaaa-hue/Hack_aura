@@ -120,7 +120,6 @@ function CommitteeSection({ event }: { event: ScientificEvent }) {
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <Label htmlFor="cm-email">Adresse e-mail</Label>
             <Input id="cm-email" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-9" />
-            <p className="text-xs text-muted-foreground">Pour une personne sans compte, renseignez aussi nom, prénom et établissement : un compte est créé et une invitation envoyée.</p>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="cm-first">Prénom</Label>

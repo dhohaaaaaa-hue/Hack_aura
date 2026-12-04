@@ -20,14 +20,15 @@ export const ACCOUNTS = {
   chaouch: 'a.chaouch@usf.tn',
   author: 'w.mansouri@univ-guelma.dz',
   authorUsthb: 'l.kechiche@usthb.dz',
-  participant: 'y.merabet@univ-annaba.dz',
+  /** Étudiant : connexion par matricule */
+  participant: '202300471826',
 } as const
 
 /** Agent HTTP authentifié (cookie de session conservé, en-tête CSRF ajouté). */
-export async function login(email: string, role?: string) {
+export async function login(identifier: string, role?: string) {
   const agent = request.agent(app)
-  const res = await agent.post('/api/auth/login').send({ email, password: PASSWORD, role })
-  if (res.status !== 200) throw new Error(`Connexion impossible pour ${email} : ${res.status} ${JSON.stringify(res.body)}`)
+  const res = await agent.post('/api/auth/login').send({ identifier, password: PASSWORD, role })
+  if (res.status !== 200) throw new Error(`Connexion impossible pour ${identifier} : ${res.status} ${JSON.stringify(res.body)}`)
   agent.set('X-R6-Client', 'test')
   return agent
 }
@@ -47,3 +48,11 @@ export function makePdf(opts: { title: string; author?: string; text?: string })
 
 export const today = () => new Date().toISOString().slice(0, 10)
 export const inDays = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10)
+
+/** Avance la fin d'une manifestation dans le passé (simule « après la clôture » sans attendre). */
+export async function endEventNow(eventId: string) {
+  const { prisma } = await import('../src/common/prisma.js')
+  const yesterday = new Date(Date.now() - 86400_000)
+  yesterday.setUTCHours(0, 0, 0, 0)
+  await prisma.event.update({ where: { id: eventId }, data: { startDate: yesterday, endDate: yesterday, endTime: '00:00' } })
+}

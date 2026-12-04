@@ -147,8 +147,7 @@ export function PaymentPanel({
       </div>
 
       <DemoNotice label={t.demoLabel}>
-        {t.demo}
-        <span className="mt-1 flex flex-col gap-0.5">
+        <span className="flex flex-col gap-0.5">
           {TEST_CARDS.map((number, i) => (
             <button key={number} type="button" onClick={() => setCard(number)} className="w-fit text-start hover:underline">
               <span dir="ltr" className="font-mono">{number}</span> — {t.testCards[i]}

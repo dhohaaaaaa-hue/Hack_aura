@@ -53,13 +53,16 @@ export function outcomeForCard(card: string): SimulatedOutcome {
 /** Motif fixe pour la carte de test …0002, afin que la démonstration soit reproductible. */
 const FAILURE_REASON = 'Fonds insuffisants. Aucun montant n’a été débité.'
 
+/** Crée (une seule fois) les documents d'une inscription ; l'existant est toujours réutilisé. */
 export async function ensureDocuments(registrationId: string, eventId: string, kinds: Array<'RECEIPT' | 'BADGE' | 'CERTIFICATE'>, db = prisma) {
   for (const kind of kinds) {
     const prefix = { RECEIPT: 'REC', BADGE: 'BDG', CERTIFICATE: 'ATT' }[kind]
-    const exists = await db.generatedDocument.findUnique({ where: { kind_registrationId: { kind, registrationId } } })
-    if (!exists) {
-      await db.generatedDocument.create({ data: { kind, registrationId, eventId, verificationCode: verificationCode(prefix) } })
-    }
+    // INSERT … ON CONFLICT DO NOTHING sur l'index unique (kind, registrationId) : deux requêtes simultanées
+    // (double clic, nouvel essai de paiement, webhook rejoué) ne créent jamais un second document, ni une erreur.
+    await db.generatedDocument.createMany({
+      data: [{ kind, registrationId, eventId, verificationCode: verificationCode(prefix) }],
+      skipDuplicates: true,
+    })
   }
 }
 

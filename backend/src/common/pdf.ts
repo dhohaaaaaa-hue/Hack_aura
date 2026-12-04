@@ -94,7 +94,6 @@ async function verifyFooter(doc: Doc, code: string, label: string) {
     .fillColor(MUTED)
     .text(`Code de vérification : ${code}`, 152, y + 26)
     .text(verifyUrl(code), 152, y + 40, { link: verifyUrl(code), width: 390 })
-    .text('Scannez le QR code ou saisissez le code sur la page publique de vérification.', 152, y + 56, { width: 390 })
 }
 
 // ─────────────────────────── M4 — Reçu ───────────────────────────
@@ -109,6 +108,8 @@ export async function receiptPdf(d: {
   transactionRef: string
   method: string
   amount: number
+  /** « 1 500 DA (−200) » : tarif négocié et écart signé par rapport au tarif de base. */
+  price: string
   paidAt: Date
   code: string
 }) {
@@ -122,6 +123,7 @@ export async function receiptPdf(d: {
     ['Manifestation', d.event],
     ['Dates', d.eventDates],
     ['Catégorie', d.category],
+    ['Tarif', d.price],
     ['Référence d’inscription', d.registrationRef],
     ['Référence de transaction', d.transactionRef],
     ['Moyen de paiement', d.method],
@@ -138,7 +140,7 @@ export async function receiptPdf(d: {
     .fontSize(8.5)
     .fillColor(MUTED)
     .text(
-      'Paiement traité par une passerelle SIMULÉE (démonstration hackathon) : aucune transaction bancaire réelle n’a été effectuée et aucune donnée de carte n’est conservée.',
+      'Paiement simulé : aucune transaction bancaire réelle.',
       50,
       doc.y,
       { width: 495 },
@@ -149,7 +151,7 @@ export async function receiptPdf(d: {
 
 // ─────────────────────────── M5 — Badge ───────────────────────────
 
-export async function badgePdf(d: { participant: string; institution: string; event: string; eventDates: string; location: string; category: string; badgeNumber: string; qrToken: string }) {
+export async function badgePdf(d: { participant: string; institution: string; event: string; eventDates: string; location: string; category: string; badgeNumber: string; qrToken: string; priceLine: string }) {
   // Format A6 paysage (porte-badge standard)
   const doc = create({ size: [420, 298], margin: 0, info: { Title: `Badge ${d.badgeNumber}` } })
   const W = 420
@@ -166,14 +168,14 @@ export async function badgePdf(d: { participant: string; institution: string; ev
 
   const qr = await qrPng(`R6B:${d.qrToken}`, 360)
   doc.image(qr, W - 150, 76, { width: 132 })
-  doc.fillColor(NAVY).font('bold').fontSize(20).text(d.participant, 20, 84, { width: W - 185 })
-  doc.font('regular').fontSize(10).fillColor(MUTED).text(d.institution, 20, doc.y + 4, { width: W - 185 })
-  const catY = 190
+  doc.fillColor(NAVY).font('bold').fontSize(20).text(d.participant, 20, 84, { width: W - 185, height: 50, ellipsis: true })
+  doc.font('regular').fontSize(10).fillColor(MUTED).text(d.institution, 20, Math.min(doc.y + 4, 140), { width: W - 185, height: 36, ellipsis: true })
+  const catY = 180
   doc.roundedRect(20, catY, 150, 26, 13).fill(categoryColor(d.category))
   doc.fillColor('#ffffff').font('bold').fontSize(11).text(d.category.toUpperCase(), 20, catY + 7, { width: 150, align: 'center' })
-  doc.fillColor(MUTED).font('regular').fontSize(8).text('N° d’identification', 20, 236)
-  doc.fillColor(NAVY).font('bold').fontSize(12).text(d.badgeNumber, 20, 248)
-  doc.fillColor(MUTED).font('regular').fontSize(7).text('Présentez ce QR code à l’accueil (contrôle de présence).', W - 160, 214, { width: 150, align: 'center' })
+  doc.fillColor(NAVY).font('bold').fontSize(10).text(d.priceLine, 20, 214, { width: 220 })
+  doc.fillColor(MUTED).font('regular').fontSize(8).text('N° d’identification', 20, 238)
+  doc.fillColor(NAVY).font('bold').fontSize(12).text(d.badgeNumber, 20, 250)
   doc.rect(0, H - 14, W, 14).fill(NAVY)
   doc.fillColor('#ffffff').fontSize(7).text(UNIVERSITY, 0, H - 11, { width: W, align: 'center' })
   return toBuffer(doc)
@@ -189,7 +191,7 @@ function categoryColor(label: string) {
 
 // ─────────────────────────── M5 — Attestation ───────────────────────────
 
-export async function certificatePdf(d: { participant: string; institution: string; event: string; eventType: string; eventDates: string; location: string; category: string; days: number; code: string; issuedAt: Date }) {
+export async function certificatePdf(d: { participant: string; institution: string; event: string; eventType: string; eventDates: string; location: string; category: string; days: number; code: string; issuedAt: Date; organizer?: string }) {
   const doc = create({ size: 'A4', layout: 'landscape', margin: 0, info: { Title: `Attestation ${d.code}` } })
   const W = doc.page.width
   const H = doc.page.height
@@ -215,7 +217,7 @@ export async function certificatePdf(d: { participant: string; institution: stri
     .font('regular')
     .fontSize(12)
     .fillColor(MUTED)
-    .text(`organisée ${d.eventDates}, ${d.location} — présence enregistrée : ${d.days} jour(s).`, 90, doc.y + 8, { width: W - 180, align: 'center' })
+    .text(`organisée${d.organizer ? ` par ${d.organizer}` : ''} ${d.eventDates}, ${d.location} — présence enregistrée : ${d.days} jour(s).`, 90, doc.y + 8, { width: W - 180, align: 'center' })
 
   const png = await qrPng(verifyUrl(d.code))
   doc.image(png, 60, H - 150, { width: 90 })

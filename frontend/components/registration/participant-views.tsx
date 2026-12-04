@@ -5,6 +5,8 @@ import { useState } from 'react'
 import { Award, CreditCard, Download, Loader2, Printer, QrCode, Receipt as ReceiptIcon, Search, Ticket, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Certificate, ParticipantBadge, Receipt } from './documents'
+import { CertificateButton } from './registration-flow'
+import { priceWithDelta } from '@/lib/pricing'
 import { PaymentPanel } from './payment-panel'
 import { EmptyState, PageHeader } from '@/components/shared/page-blocks'
 import { RegistrationStatusBadge } from '@/components/shared/status-badge'
@@ -23,8 +25,8 @@ import { cn } from '@/lib/utils'
 
 /** Inscriptions de l'utilisateur (liste déjà filtrée par le serveur + inscriptions sans compte de ce navigateur). */
 function useMine() {
-  const { registrations } = useApp()
-  return registrations
+  const { myRegistrations } = useApp()
+  return myRegistrations
 }
 
 /** Manifestation d'une inscription (liste publique), avec repli minimal sur les données de l'inscription. */
@@ -81,7 +83,7 @@ export function MyRegistrations() {
                   <RegistrationStatusBadge status={r.status} />
                 </div>
                 <div className="flex items-center justify-between border-t pt-4">
-                  <span className="font-heading text-lg font-bold tabular-nums">{formatDZD(r.amount)}</span>
+                  <span className="font-heading text-lg font-bold tabular-nums">{priceWithDelta(r.amount, r.priceDelta, formatDZD)}</span>
                   <div className="flex flex-wrap justify-end gap-2">
                     {r.status === 'paiement_attente' && (
                       <Button className="h-9 px-3" onClick={() => setPaying(r)}><CreditCard aria-hidden />Payer</Button>
@@ -92,9 +94,7 @@ export function MyRegistrations() {
                     {(r.status === 'payee' || r.status === 'confirmee') && (
                       <Link href="/espace/badge" className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><QrCode aria-hidden />Badge</Link>
                     )}
-                    {r.documents?.certificate && (
-                      <Link href="/espace/attestations" className={cn(buttonVariants({ variant: 'outline' }), 'h-9 px-3')}><Award aria-hidden />Attestation</Link>
-                    )}
+                    {r.attended && <CertificateButton registration={r} onDownload={() => downloadRegistrationDoc(r, 'certificate')} />}
                     {r.status === 'paiement_attente' && (
                       <Button variant="ghost" className="h-9 px-3 text-destructive" onClick={() => setCancelling(r)}>Annuler</Button>
                     )}
@@ -177,8 +177,8 @@ const txLabels: Record<string, { label: string; className: string }> = {
 }
 
 export function PaymentHistory() {
-  const { registrations } = useApp()
-  const { data, loading, error } = useApi<MyTransaction[]>('/payments/mine', { deps: [registrations] })
+  const { myRegistrations } = useApp()
+  const { data, loading, error } = useApi<MyTransaction[]>('/payments/mine', { deps: [myRegistrations] })
   const rows = data ?? []
   const total = rows.filter((t) => t.status === 'succeeded').reduce((s, t) => s + t.amount, 0)
   return (
@@ -248,7 +248,7 @@ function PdfButton({ onClick, label = 'Télécharger le PDF' }: { onClick: () =>
 }
 
 export function ReceiptView({ id }: { id: string }) {
-  const { registrations, loading } = useApp()
+  const { myRegistrations: registrations, loading } = useApp()
   const eventOf = useEventOf()
   const r = registrations.find((x) => x.reference === id || x.id === id)
   if (!r) return loading ? <Skeleton className="h-96 w-full" /> : <EmptyState icon={ReceiptIcon} title="Reçu introuvable" description="Aucune inscription ne correspond." />
@@ -288,22 +288,28 @@ export function BadgeView() {
 
 export function CertificatesView() {
   const eventOf = useEventOf()
-  const issued = useMine().filter((r) => r.documents?.certificate)
+  // Participants présents : l'attestation s'ouvre à la fin de la manifestation.
+  const present = useMine().filter((r) => r.attended && r.status !== 'annulee')
+  const printable = present.filter((r) => r.certificate?.available && r.documents?.certificate)
   return (
     <>
-      <PageHeader className="no-print" title="Mes attestations" description="Attestations de participation délivrées après contrôle de présence." actions={issued.length > 0 && <PrintButton />} />
-      {issued.length === 0 ? (
-        <EmptyState icon={Award} title="Aucune attestation" description="Les attestations sont délivrées aux participants dont la présence a été enregistrée, à l’issue de la manifestation." />
+      <PageHeader className="no-print" title="Mes attestations" actions={printable.length > 0 && <PrintButton />} />
+      {present.length === 0 ? (
+        <EmptyState icon={Award} title="Aucune attestation" description="Les attestations sont délivrées aux participants présents, après la fin de la manifestation." />
       ) : (
         <div className="flex flex-col gap-10">
-          {issued.map((r) => (
+          {present.map((r) => (
             <div key={r.id} className="flex flex-col gap-3">
-              <Certificate registration={r} event={eventOf(r)} code={r.documents!.certificate!} />
+              {r.certificate?.available && r.documents?.certificate ? (
+                <Certificate registration={r} event={eventOf(r)} code={r.documents.certificate} />
+              ) : (
+                <div className="no-print rounded-xl border bg-card p-5 text-center shadow-xs">
+                  <p className="text-sm font-semibold text-balance">{eventOf(r).title}</p>
+                  <p className="text-xs text-muted-foreground">{formatDateRange(eventOf(r).startDate, eventOf(r).endDate)}</p>
+                </div>
+              )}
               <div className="no-print flex justify-center">
-                <Button variant="outline" className="h-9 px-3" onClick={() => downloadRegistrationDoc(r, 'certificate')}>
-                  <Download aria-hidden />
-                  Attestation PDF
-                </Button>
+                <CertificateButton registration={r} onDownload={() => downloadRegistrationDoc(r, 'certificate')} />
               </div>
             </div>
           ))}

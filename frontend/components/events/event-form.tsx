@@ -19,6 +19,8 @@ import { useApi } from '@/lib/use-api'
 
 type Referential = { laboratories: Array<Laboratory & { id: string; facultyId: string }> }
 const feeCategories: ParticipantCategory[] = ['communicant', 'auditeur', 'etudiant', 'personnel']
+/** Option « Autre (écrire) » du laboratoire organisateur */
+const OTHER_LAB = '__autre__'
 
 const types: EventType[] = ['Conférence internationale', 'Conférence nationale', 'Séminaire', 'Workshop', 'Journée d’étude', 'Symposium', 'Compétition scientifique']
 const steps = ['Informations générales', 'Organisation', 'Budget & documents', 'Récapitulatif']
@@ -30,15 +32,20 @@ type FormState = {
   objectives: string
   themes: string[]
   laboratory: string
+  laboratoryOther: string
   responsible: string
   startDate: string
   endDate: string
+  endTime: string
   location: string
   submissionDeadline: string
   budget: string
   documents: string[]
   files: File[]
   fees: Record<ParticipantCategory, string>
+  /** Bornes du tarif négociable (vides : tarif fixe) */
+  feeMin: Record<ParticipantCategory, string>
+  feeMax: Record<ParticipantCategory, string>
 }
 
 function fromEvent(e?: ScientificEvent): FormState {
@@ -48,10 +55,12 @@ function fromEvent(e?: ScientificEvent): FormState {
     description: e?.description ?? '',
     objectives: e?.objectives.join('\n') ?? '',
     themes: e?.themes ?? [],
-    laboratory: e?.laboratoryId ?? '',
+    laboratory: e?.laboratoryId ?? (e?.laboratoryOther ? OTHER_LAB : ''),
+    laboratoryOther: e?.laboratoryOther ?? '',
     responsible: e?.responsible ?? '',
     startDate: e?.startDate ?? '',
     endDate: e?.endDate ?? '',
+    endTime: e?.endTime ?? '18:00',
     location: e?.location ?? '',
     submissionDeadline: e?.submissionDeadline ?? '',
     budget: e ? String(e.budget) : '',
@@ -60,8 +69,17 @@ function fromEvent(e?: ScientificEvent): FormState {
     fees: Object.fromEntries(
       feeCategories.map((c) => [c, String(e?.fees?.[c] ?? { communicant: 8000, auditeur: 4000, etudiant: 2000, personnel: 3000 }[c])]),
     ) as Record<ParticipantCategory, string>,
+    feeMin: Object.fromEntries(feeCategories.map((c) => [c, boundOf(e, c, 'min')])) as Record<ParticipantCategory, string>,
+    feeMax: Object.fromEntries(feeCategories.map((c) => [c, boundOf(e, c, 'max')])) as Record<ParticipantCategory, string>,
   }
 }
+
+function boundOf(e: ScientificEvent | undefined, c: ParticipantCategory, k: 'min' | 'max') {
+  const b = e?.feeBounds?.[c]
+  return b && b.negotiable ? String(b[k]) : ''
+}
+
+const isStep10 = (v: string) => /^\d+$/.test(v) && Number(v) % 10 === 0
 
 function validate(step: number, f: FormState) {
   const err: Partial<Record<keyof FormState, string>> = {}
@@ -74,6 +92,8 @@ function validate(step: number, f: FormState) {
   }
   if (step === 1) {
     if (!f.laboratory) err.laboratory = 'Sélectionnez le laboratoire organisateur.'
+    if (f.laboratory === OTHER_LAB && f.laboratoryOther.trim().length < 3) err.laboratoryOther = 'Indiquez le nom du laboratoire organisateur.'
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(f.endTime)) err.endTime = 'Heure requise.'
     if (!f.responsible.trim()) err.responsible = 'Indiquez le responsable.'
     if (!f.startDate) err.startDate = 'Date requise.'
     if (!f.endDate) err.endDate = 'Date requise.'
@@ -86,6 +106,15 @@ function validate(step: number, f: FormState) {
   if (step === 2) {
     if (!f.budget || Number(f.budget) <= 0) err.budget = 'Indiquez un budget prévisionnel positif.'
     if (feeCategories.some((c) => f.fees[c] === '' || Number(f.fees[c]) < 0)) err.fees = 'Indiquez des frais positifs ou nuls pour chaque catégorie.'
+    else if (feeCategories.some((c) => !isStep10(f.fees[c]))) err.fees = 'Les frais doivent être des multiples de 10 DA.'
+    else
+      for (const c of feeCategories) {
+        const [min, max, base] = [f.feeMin[c], f.feeMax[c], Number(f.fees[c])]
+        if ((min && !isStep10(min)) || (max && !isStep10(max))) err.fees = `${categoryLabels[c]} : les bornes doivent être des multiples de 10 DA.`
+        else if (min && Number(min) > base) err.fees = `${categoryLabels[c]} : le minimum ne peut pas dépasser le tarif de base.`
+        else if (max && Number(max) < base) err.fees = `${categoryLabels[c]} : le maximum ne peut pas être inférieur au tarif de base.`
+        if (err.fees) break
+      }
   }
   return err
 }
@@ -126,8 +155,9 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
     setStep((s) => Math.min(s + 1, steps.length - 1))
   }
 
-  const lab = laboratories.find((l) => l.id === form.laboratory)
-  const labLabel = lab ? `${lab.name} (${lab.acronym})` : (initial?.laboratory ?? '')
+  const otherLab = form.laboratory === OTHER_LAB
+  const lab = otherLab ? undefined : laboratories.find((l) => l.id === form.laboratory)
+  const labLabel = otherLab ? form.laboratoryOther.trim() : lab ? `${lab.name} (${lab.acronym})` : (initial?.laboratory ?? '')
 
   function build(): ScientificEvent {
     const base = initial
@@ -140,12 +170,14 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
       objectives: form.objectives.split('\n').map((s) => s.trim()).filter(Boolean),
       themes: form.themes,
       laboratory: labLabel,
-      laboratoryId: form.laboratory || undefined,
+      laboratoryId: otherLab ? undefined : form.laboratory || undefined,
+      laboratoryOther: otherLab ? form.laboratoryOther.trim() : undefined,
       facultyId: lab?.facultyId ?? base?.facultyId,
       faculty: lab?.faculty ?? base?.faculty ?? '',
       responsible: form.responsible,
       startDate: form.startDate,
       endDate: form.endDate,
+      endTime: form.endTime,
       location: form.location,
       submissionDeadline: form.submissionDeadline,
       budget: Number(form.budget),
@@ -158,6 +190,14 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
       speakers: base?.speakers ?? [],
       contactEmail: base?.contactEmail ?? user?.email ?? 'contact@univ-annaba.dz',
       fees: Object.fromEntries(feeCategories.map((c) => [c, Number(form.fees[c]) || 0])) as Record<ParticipantCategory, number>,
+      feeBounds: Object.fromEntries(
+        feeCategories.map((c) => {
+          const base = Number(form.fees[c]) || 0
+          const min = form.feeMin[c] ? Number(form.feeMin[c]) : base
+          const max = form.feeMax[c] ? Number(form.feeMax[c]) : base
+          return [c, { base, min, max, step: 10, negotiable: min < max }]
+        }),
+      ),
       notificationDate: base?.notificationDate,
       registrationDeadline: base?.registrationDeadline,
       titleEn: base?.titleEn,
@@ -243,9 +283,14 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                 value={form.laboratory}
                 onChange={set('laboratory')}
                 invalid={!!errors.laboratory}
-                options={laboratories.map((l) => ({ value: l.id, label: `${l.acronym} – ${l.name}` }))}
+                options={[...laboratories.map((l) => ({ value: l.id, label: `${l.acronym} – ${l.name}` })), { value: OTHER_LAB, label: 'Autre (écrire)' }]}
               />
             </Field>
+            {otherLab && (
+              <Field id="laboratoryOther" label="Nom du laboratoire organisateur" error={errors.laboratoryOther}>
+                <Input id="laboratoryOther" required value={form.laboratoryOther} onChange={(e) => set('laboratoryOther')(e.target.value)} aria-invalid={!!errors.laboratoryOther} className="h-10" maxLength={200} />
+              </Field>
+            )}
             <Field id="responsible" label="Responsable de la manifestation" error={errors.responsible}>
               <Input id="responsible" value={form.responsible} onChange={(e) => set('responsible')(e.target.value)} aria-invalid={!!errors.responsible} className="h-10" />
             </Field>
@@ -254,6 +299,9 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
             </Field>
             <Field id="endDate" label="Date de fin" error={errors.endDate}>
               <Input id="endDate" type="date" value={form.endDate} onChange={(e) => set('endDate')(e.target.value)} aria-invalid={!!errors.endDate} className="h-10" />
+            </Field>
+            <Field id="endTime" label="Heure de fin" error={errors.endTime}>
+              <Input id="endTime" type="time" value={form.endTime} onChange={(e) => set('endTime')(e.target.value)} aria-invalid={!!errors.endTime} className="h-10" />
             </Field>
             <Field id="location" label="Lieu" error={errors.location}>
               <Input id="location" value={form.location} onChange={(e) => set('location')(e.target.value)} aria-invalid={!!errors.location} className="h-10" placeholder="Ex. Auditorium, Campus Sidi Amar" />
@@ -266,7 +314,7 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
 
         {step === 2 && (
           <div className="grid gap-5 md:grid-cols-2">
-            <Field id="budget" label="Budget prévisionnel (DA)" error={errors.budget} hint="Montant global hors subventions extérieures.">
+            <Field id="budget" label="Budget prévisionnel (DA)" error={errors.budget}>
               <Input id="budget" type="number" min={0} inputMode="numeric" value={form.budget} onChange={(e) => set('budget')(e.target.value)} aria-invalid={!!errors.budget} className="h-10" />
             </Field>
             <div className="md:col-span-2">
@@ -280,20 +328,45 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                         id={`fee-${c}`}
                         type="number"
                         min={0}
+                        step={10}
                         inputMode="numeric"
                         value={form.fees[c]}
                         onChange={(e) => set('fees')({ ...form.fees, [c]: e.target.value })}
                         aria-invalid={!!errors.fees}
                         className="h-10"
                       />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <Input
+                          type="number"
+                          min={0}
+                          step={10}
+                          inputMode="numeric"
+                          aria-label={`${categoryLabels[c]} : tarif minimum`}
+                          placeholder="Min."
+                          value={form.feeMin[c]}
+                          onChange={(e) => set('feeMin')({ ...form.feeMin, [c]: e.target.value })}
+                          className="h-9 text-xs"
+                        />
+                        <Input
+                          type="number"
+                          min={0}
+                          step={10}
+                          inputMode="numeric"
+                          aria-label={`${categoryLabels[c]} : tarif maximum`}
+                          placeholder="Max."
+                          value={form.feeMax[c]}
+                          onChange={(e) => set('feeMax')({ ...form.feeMax, [c]: e.target.value })}
+                          className="h-9 text-xs"
+                        />
+                      </div>
                     </div>
                   ))}
                 </div>
-                {errors.fees ? <p className="text-xs text-destructive">{errors.fees}</p> : <p className="text-xs text-muted-foreground">0 DA = inscription gratuite (confirmée immédiatement).</p>}
+                {errors.fees && <p className="text-xs text-destructive">{errors.fees}</p>}
               </fieldset>
             </div>
             <div className="md:col-span-2">
-              <Field id="documents" label="Documents justificatifs" hint="Fiche technique, budget détaillé, lettres d’engagement (PDF, DOCX, XLSX).">
+              <Field id="documents" label="Documents justificatifs" hint="PDF, DOCX, XLSX">
                 <label
                   htmlFor="documents"
                   className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-surface px-6 py-8 text-center transition-colors hover:border-primary"
@@ -348,12 +421,20 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
               ['Type', form.type],
               ['Laboratoire', labLabel],
               ['Responsable', form.responsible],
-              ['Dates', form.startDate && form.endDate ? `${formatDate(form.startDate)} → ${formatDate(form.endDate)}` : '—'],
+              ['Dates', form.startDate && form.endDate ? `${formatDate(form.startDate)} → ${formatDate(form.endDate)}, ${form.endTime}` : '—'],
               ['Lieu', form.location],
               ['Date limite de soumission', form.submissionDeadline ? formatDate(form.submissionDeadline) : '—'],
               ['Budget prévisionnel', form.budget ? formatDZD(Number(form.budget)) : '—'],
               ['Thématiques', form.themes.join(', ') || '—'],
-              ['Frais (communicant / auditeur / étudiant / personnel)', feeCategories.map((c) => formatDZD(Number(form.fees[c]) || 0)).join(' · ')],
+              [
+                'Frais (communicant / auditeur / étudiant / personnel)',
+                feeCategories
+                  .map((c) => {
+                    const fee = formatDZD(Number(form.fees[c]) || 0)
+                    return form.feeMin[c] || form.feeMax[c] ? `${fee} (${form.feeMin[c] || form.fees[c]}–${form.feeMax[c] || form.fees[c]})` : fee
+                  })
+                  .join(' · '),
+              ],
               ['Documents', form.documents.length + form.files.length ? `${form.documents.length + form.files.length} fichier(s)` : 'Aucun'],
             ].map(([k, v]) => (
               <div key={k} className="flex flex-col gap-1 border-b pb-3">
@@ -361,10 +442,6 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                 <dd className="text-sm font-medium text-foreground">{v || '—'}</dd>
               </div>
             ))}
-            <div className="md:col-span-2 rounded-lg bg-surface p-4 text-sm leading-relaxed text-muted-foreground">
-              En soumettant, le dossier sera transmis au <strong className="text-foreground">Doyen (N2)</strong>, puis au{' '}
-              <strong className="text-foreground">Rectorat (N3)</strong> pour validation finale.
-            </div>
           </dl>
         )}
       </div>

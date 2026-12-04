@@ -12,7 +12,10 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(import.meta.url)
 const { chromium } = require('playwright')
-const PDFDocument = createRequire(join(here, '../backend/package.json'))('pdfkit')
+const backendRequire = createRequire(join(here, '../backend/package.json'))
+const PDFDocument = backendRequire('pdfkit')
+// Base de données : uniquement pour simuler la fin de la manifestation (étape 21), qu'on ne peut pas attendre.
+const DB_URL = process.env.E2E_DATABASE_URL ?? 'postgresql://r6:r6pass@localhost:5432/r6'
 
 const BASE = (process.argv[2] ?? process.env.E2E_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 const OUT = join(here, 'out')
@@ -41,13 +44,15 @@ function makePdf() {
   })
 }
 
-async function actor(email) {
+async function actor(identifier) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, acceptDownloads: true, locale: 'fr-FR' })
   const page = await ctx.newPage()
   page.setDefaultTimeout(15_000)
-  if (email) {
+  if (identifier) {
     await page.goto(`${BASE}/connexion`)
-    await page.locator('#email').fill(email)
+    // Étudiant : matricule ; personnel : e-mail
+    await page.getByRole('radio', { name: /^\d+$/.test(identifier) ? 'Étudiant' : 'Personnel' }).click()
+    await page.locator('#identifier').fill(identifier)
     await page.locator('#password').fill(PASSWORD)
     await page.locator('form button[type=submit]').click()
     await page.waitForURL(/\/espace/)
@@ -128,6 +133,9 @@ async function main() {
     await director.locator('#submissionDeadline').fill(inDays(20))
     await director.getByRole('button', { name: 'Continuer' }).click()
     await director.locator('#budget').fill('350000')
+    // Tarif étudiant négociable entre 1 800 et 2 200 DA (pas de 10 DA)
+    await director.getByLabel('Étudiant : tarif minimum').fill('1800')
+    await director.getByLabel('Étudiant : tarif maximum').fill('2200')
     await director.getByRole('button', { name: 'Continuer' }).click()
     return 'dossier rempli en 4 étapes'
   })
@@ -302,6 +310,10 @@ async function main() {
   await step('13. Un participant s’inscrit sans créer de compte', () => P.g, async () => {
     await guest.goto(`${BASE}/manifestations/${state.slug}/inscription`)
     await guest.locator('input[name=category][value=etudiant]').check()
+    // Négociation : deux clics sur « − » (pas de 10 DA) → 1 980 DA (−20)
+    await guest.getByRole('button', { name: 'Diminuer de 10 DA' }).click()
+    await guest.getByRole('button', { name: 'Diminuer de 10 DA' }).click()
+    await guest.getByText('(−20)').first().waitFor()
     await guest.getByRole('button', { name: 'Continuer' }).click()
     await guest.locator('#firstName').fill(GUEST.first)
     await guest.locator('#lastName').fill(GUEST.last)
@@ -310,7 +322,9 @@ async function main() {
     await guest.getByRole('button', { name: /Confirmer l’inscription/ }).click()
     await guest.getByText('Montant à régler').waitFor()
     state.reference = (await guest.locator('.font-mono').filter({ hasText: /-/ }).first().textContent())?.trim()
-    return `inscription ${state.reference}, statut paiement en attente`
+    const summary = await guest.locator('aside').textContent()
+    expect(/1\s980\sDA\s\(−20\)/.test(summary), `tarif négocié absent du récapitulatif : ${summary}`)
+    return `inscription ${state.reference}, tarif 1 980 DA (−20), statut paiement en attente`
   })
 
   await step('14. Première tentative de paiement refusée — l’inscription est conservée', () => P.g, async () => {
@@ -334,6 +348,7 @@ async function main() {
     const tx = res.transactions ?? []
     expect(tx.filter((t) => t.status === 'succeeded').length === 1, `transactions réussies : ${tx.filter((t) => t.status === 'succeeded').length}`)
     expect(res.status === 'payee', `statut ${res.status}`)
+    expect(res.payment?.amount === 1980 && res.priceDelta === -20, `montant payé ${res.payment?.amount}, écart ${res.priceDelta}`)
     state.badge = res.badgeNumber
     return `${tx.length} tentatives, 1 seul débit, statut payée`
   })
@@ -362,10 +377,22 @@ async function main() {
     return 'résultat « Déjà enregistré »'
   })
 
-  await step('21. L’organisateur émet les attestations ; le participant télécharge la sienne', () => P.g, async () => {
+  await step('21. Attestation : verrouillée avant la fin, téléchargée par le participant présent après la fin', () => P.g, async () => {
+    // Avant la fin de la manifestation : bouton désactivé, émission refusée par le serveur
+    await guest.reload()
+    const locked = guest.getByRole('button', { name: 'Télécharger l’attestation' })
+    await locked.waitFor()
+    expect(await locked.isDisabled(), 'le bouton d’attestation devrait être désactivé avant la fin')
+    await guest.getByText('Disponible après la fin de l’événement').first().waitFor()
     await director.goto(`${BASE}/espace/manifestations/${state.eventId}`)
     await director.getByRole('button', { name: 'Émettre les attestations' }).click()
-    await toast(director, 'attestation(s) émise(s)')
+    await director.getByText('Disponible après la fin de l’événement').first().waitFor()
+    // Fin de la manifestation (simulée en base : on ne peut pas attendre la date réelle)
+    const { Client } = backendRequire('pg')
+    const db = new Client({ connectionString: DB_URL })
+    await db.connect()
+    await db.query(`UPDATE "Event" SET "startDate" = CURRENT_DATE - 1, "endDate" = CURRENT_DATE - 1, "endTime" = '00:00' WHERE id = $1`, [state.eventId])
+    await db.end()
     await guest.reload()
     const file = await download(guest, () => guest.getByRole('button', { name: 'Télécharger l’attestation' }).click())
     state.certificate = await guest.evaluate(async () => {
@@ -375,7 +402,7 @@ async function main() {
       return (await r.json()).documents?.certificate
     })
     expect(/^ATT-/.test(state.certificate ?? ''), 'code d’attestation absent')
-    return `${file} (code ${state.certificate})`
+    return `verrouillée avant la fin ; après la fin : ${file} (code ${state.certificate})`
   })
 
   await step('22. L’attestation est vérifiable publiquement, sans données privées', () => P.v, async () => {

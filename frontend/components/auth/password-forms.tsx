@@ -46,7 +46,6 @@ export function ForgotPasswordForm() {
             Si un compte est associé à <span className="font-medium text-foreground">{email}</span>, un lien de réinitialisation
             valable 1 heure vient d’être envoyé.
           </p>
-          <p className="text-xs text-muted-foreground">Démo : l’e-mail est visible dans MailHog (http://localhost:8025).</p>
         </div>
         <Link href="/connexion" className="text-sm font-medium text-primary hover:underline">
           Retour à la connexion

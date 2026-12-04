@@ -113,6 +113,12 @@ export interface ScientificEvent {
   speakers: Speaker[]
   contactEmail: string
   fees: Record<ParticipantCategory, number>
+  /** Bornes du tarif négociable par catégorie (fournies par l'API) */
+  feeBounds?: Partial<Record<ParticipantCategory, FeeBounds>>
+  laboratoryOther?: string
+  /** Heure de fin de la dernière journée (HH:MM, fuseau de la manifestation) */
+  endTime?: string
+  timezone?: string
   history: Decision[]
   participantsCount: number
   papersCount: number
@@ -208,6 +214,14 @@ export type ParticipantCategory = 'communicant' | 'auditeur' | 'etudiant' | 'per
 
 export type RegistrationStatus = 'en_attente' | 'confirmee' | 'paiement_attente' | 'payee' | 'annulee'
 
+export interface FeeBounds {
+  base: number
+  min: number
+  max: number
+  step: number
+  negotiable: boolean
+}
+
 export interface Registration {
   id: string
   eventId: string
@@ -232,6 +246,12 @@ export interface Registration {
   transactions?: PaymentTransaction[]
   attendanceDays?: string[]
   documents?: { receipt?: string; badge?: string; certificate?: string }
+  /** Tarif de base de la catégorie, tarif négocié retenu et écart (négocié − base) */
+  basePrice?: number
+  negotiatedPrice?: number
+  priceDelta?: number
+  /** Attestation : téléchargeable seulement après la fin de la manifestation, pour les présents */
+  certificate?: { available: boolean; eventEnded: boolean; availableAt: string }
   /** jeton d'accès d'une inscription sans compte (conservé localement pour le suivi) */
   accessToken?: string
 }
@@ -272,7 +292,11 @@ export interface DemoUser {
   lastName?: string
   institution?: string
   name: string
-  email: string
+  email: string | null
+  matricule?: string | null
+  /** Profil enregistré en base (étudiant, enseignant, doyen…) */
+  accountRole?: string
+  accountRoleLabel?: string
   role: Role
   title: string
   affiliation: string

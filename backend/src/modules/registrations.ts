@@ -4,10 +4,12 @@ import { z } from 'zod'
 import { fullName, hasRole, randomToken, sha256, type AuthContext } from '../common/auth.js'
 import { audit } from '../common/audit.js'
 import { randomCode } from '../common/codes.js'
-import { badRequest, conflict, forbidden, notFound, unprocessable } from '../common/errors.js'
+import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } from '../common/errors.js'
 import { paginate, paged, paginationQuery, route } from '../common/http.js'
 import { notify } from '../common/notify.js'
 import { badgePdf, certificatePdf, fmtRange, receiptPdf } from '../common/pdf.js'
+import { CERTIFICATE_NOT_YET, eventHasEnded } from '../common/event-time.js'
+import { priceLine, resolvePrice } from '../common/pricing.js'
 import { canManageAttendance, canManageEvent, loadEventOr404 } from '../common/permissions.js'
 import { prisma } from '../common/prisma.js'
 import {
@@ -45,7 +47,7 @@ async function loadRegistration(ref: string) {
 }
 
 async function accessTo(req: Request, auth: AuthContext | null, r: RegistrationWithAll): Promise<Access | null> {
-  if (auth && (r.userId === auth.user.id || (!r.userId && r.email.toLowerCase() === auth.user.email.toLowerCase()))) return 'owner'
+  if (auth && (r.userId === auth.user.id || (!r.userId && !!auth.user.email && r.email.toLowerCase() === auth.user.email.toLowerCase()))) return 'owner'
   const token = tokenFrom(req)
   if (token && sha256(token) === r.accessTokenHash) return 'owner'
   if (auth) {
@@ -82,6 +84,8 @@ route(
       phone: z.string().trim().max(30).optional(),
       institution: z.string().trim().min(2).max(200),
       category: z.enum(['communicant', 'auditeur', 'etudiant', 'personnel']),
+      /** Tarif proposé par le participant (multiple de 10 DA, dans les bornes de la catégorie). Revalidé par le serveur. */
+      negotiatedPrice: z.number().int().nonnegative().max(10_000_000).optional(),
     }),
   },
   async ({ auth, params, body, req }) => {
@@ -97,7 +101,8 @@ route(
     const category = categoryFromUi[body.category]
     const fee = await prisma.eventFee.findUnique({ where: { eventId_category: { eventId: ev.id, category } } })
     if (!fee) throw badRequest('Catégorie non proposée pour cette manifestation.')
-    const amount = Number(fee.amount)
+    const price = resolvePrice(fee, body.negotiatedPrice)
+    const amount = price.amount
     const accessToken = randomToken(24)
 
     const existing = await prisma.registration.findUnique({ where: { eventId_email: { eventId: ev.id, email } }, include: { payment: true } })
@@ -108,7 +113,7 @@ route(
       // Inscription déjà en attente de paiement : on la réutilise (aucun doublon) et on renouvelle le lien d'accès.
       await prisma.registration.update({
         where: { id: existing.id },
-        data: { accessTokenHash: sha256(accessToken), category, amount, institution: body.institution, phone: body.phone ?? existing.phone, userId: existing.userId ?? auth?.user.id },
+        data: { accessTokenHash: sha256(accessToken), category, ...price, institution: body.institution, phone: body.phone ?? existing.phone, userId: existing.userId ?? auth?.user.id },
       })
       registrationId = existing.id
       reused = true
@@ -116,7 +121,7 @@ route(
       if (existing.payment) throw conflict('Inscription annulée après paiement : contactez l’organisateur.')
       await prisma.registration.update({
         where: { id: existing.id },
-        data: { status: amount > 0 ? 'PENDING_PAYMENT' : 'CONFIRMED', cancelledAt: null, category, amount, accessTokenHash: sha256(accessToken), firstName, lastName, institution: body.institution, userId: auth?.user.id ?? existing.userId },
+        data: { status: amount > 0 ? 'PENDING_PAYMENT' : 'CONFIRMED', cancelledAt: null, category, ...price, accessTokenHash: sha256(accessToken), firstName, lastName, institution: body.institution, userId: auth?.user.id ?? existing.userId },
       })
       registrationId = existing.id
     } else {
@@ -132,7 +137,7 @@ route(
           phone: body.phone,
           institution: body.institution,
           category,
-          amount,
+          ...price,
           status: amount > 0 ? 'PENDING_PAYMENT' : 'CONFIRMED',
           confirmedAt: amount > 0 ? null : new Date(),
           badgeNumber: `${ev.slug.split('-')[0].toUpperCase().slice(0, 6)}-${randomCode(6)}`,
@@ -167,7 +172,7 @@ route(
   { method: 'get', path: '/mine', tags: ['M4 · Inscriptions'], summary: 'Mes inscriptions (compte connecté)', auth: true },
   async ({ auth }) => {
     const rows = await prisma.registration.findMany({
-      where: { OR: [{ userId: auth.user.id }, { userId: null, email: { equals: auth.user.email, mode: 'insensitive' } }] },
+      where: { OR: [{ userId: auth.user.id }, ...(auth.user.email ? [{ userId: null, email: { equals: auth.user.email, mode: 'insensitive' as const } }] : [])] },
       include: registrationInclude,
       orderBy: { createdAt: 'desc' },
     })
@@ -276,7 +281,7 @@ route(
   { method: 'get', path: '/mine', tags: ['M4 · Paiement simulé'], summary: 'Historique de mes transactions', auth: true },
   async ({ auth }) => {
     const rows = await prisma.paymentTransaction.findMany({
-      where: { registration: { OR: [{ userId: auth.user.id }, { userId: null, email: { equals: auth.user.email, mode: 'insensitive' } }] } },
+      where: { registration: { OR: [{ userId: auth.user.id }, ...(auth.user.email ? [{ userId: null, email: { equals: auth.user.email, mode: 'insensitive' as const } }] : [])] } },
       include: { registration: { include: { event: { select: { id: true, title: true } } } } },
       orderBy: { createdAt: 'desc' },
     })
@@ -301,7 +306,7 @@ route(
 // ─────────── Documents PDF (reçu, badge, attestation) ───────────
 
 async function docData(r: RegistrationWithAll) {
-  const ev = await prisma.event.findUniqueOrThrow({ where: { id: r.eventId } })
+  const ev = await prisma.event.findUniqueOrThrow({ where: { id: r.eventId }, include: { laboratory: true } })
   return { ev, dates: fmtRange(ev.startDate, ev.endDate), participant: `${r.firstName} ${r.lastName}` }
 }
 
@@ -326,6 +331,7 @@ route(
       transactionRef: r.payment.transaction.reference,
       method: providerLabel[r.payment.provider],
       amount: Number(r.payment.amount),
+      price: priceLine(Number(r.negotiatedPrice), Number(r.priceDelta)).replace(/^Tarif : /, ''),
       paidAt: r.payment.paidAt,
       code: doc.verificationCode,
     })
@@ -354,6 +360,7 @@ route(
       category: categoryLabel[r.category],
       badgeNumber: r.badgeNumber,
       qrToken: r.qrToken,
+      priceLine: priceLine(Number(r.negotiatedPrice), Number(r.priceDelta)),
     })
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', contentDisposition(`badge-${r.badgeNumber}.pdf`))
@@ -368,10 +375,16 @@ route(
   async ({ req, auth, params, res }) => {
     const r = await loadRegistration(params.ref)
     if (!(await accessTo(req, auth, r))) throw forbidden()
-    if (r.attendances.length === 0) throw conflict('Attestation réservée aux participants dont la présence a été enregistrée.')
-    const doc = await prisma.generatedDocument.findUnique({ where: { kind_registrationId: { kind: 'CERTIFICATE', registrationId: r.id } } })
-    if (!doc || doc.revokedAt) throw conflict('L’attestation n’a pas encore été délivrée par l’organisateur.')
     const { ev, dates, participant } = await docData(r)
+    // Aucune attestation (ni PDF) avant la fin de la manifestation, dans son fuseau horaire.
+    if (!eventHasEnded(ev)) throw new HttpError(403, 'CERTIFICATE_NOT_YET_AVAILABLE', CERTIFICATE_NOT_YET)
+    if (r.status !== 'CONFIRMED' || r.attendances.length === 0) {
+      throw new HttpError(403, 'NOT_PRESENT', 'Attestation réservée aux participants dont la présence a été enregistrée.')
+    }
+    // Délivrée automatiquement à la fin de la manifestation (une seule attestation par inscription).
+    await ensureDocuments(r.id, r.eventId, ['CERTIFICATE'])
+    const doc = await prisma.generatedDocument.findUniqueOrThrow({ where: { kind_registrationId: { kind: 'CERTIFICATE', registrationId: r.id } } })
+    if (doc.revokedAt) throw new HttpError(403, 'CERTIFICATE_REVOKED', 'Cette attestation a été révoquée.')
     const pdf = await certificatePdf({
       participant,
       institution: r.institution,
@@ -383,6 +396,7 @@ route(
       days: r.attendances.length,
       code: doc.verificationCode,
       issuedAt: doc.issuedAt,
+      organizer: ev.laboratory ? `${ev.laboratory.name} (${ev.laboratory.acronym})` : (ev.laboratoryOther ?? undefined),
     })
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', contentDisposition(`attestation-${doc.verificationCode}.pdf`))
@@ -504,6 +518,7 @@ route(
 
 export async function issueCertificates(eventId: string, actorId: string | null) {
   const ev = await prisma.event.findUniqueOrThrow({ where: { id: eventId } })
+  if (!eventHasEnded(ev)) throw new HttpError(403, 'CERTIFICATE_NOT_YET_AVAILABLE', CERTIFICATE_NOT_YET)
   const present = await prisma.registration.findMany({
     where: { eventId, status: 'CONFIRMED', attendances: { some: {} }, documents: { none: { kind: 'CERTIFICATE' } } },
   })

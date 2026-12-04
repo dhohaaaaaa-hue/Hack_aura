@@ -44,7 +44,9 @@ export function ProfileView() {
 
   const rows: [string, string][] = [
     ['Nom', user.name],
-    ['Adresse e-mail', user.email],
+    ...(user.matricule ? ([['Matricule', user.matricule]] as [string, string][]) : []),
+    ['Adresse e-mail', user.email ?? '—'],
+    ['Profil', user.accountRoleLabel ?? '—'],
     ['Fonction', user.title],
     ['Rattachement', user.affiliation || user.institution || '—'],
   ]

@@ -15,7 +15,7 @@ import { anonymizePdf } from '../src/common/pdf.js'
 import { prisma } from '../src/common/prisma.js'
 import { saveFile } from '../src/common/storage.js'
 import { config } from '../src/config.js'
-import type { ParticipantCategory, RoleCode } from '../src/generated/prisma/client.js'
+import type { AccountRole, ParticipantCategory, RoleCode } from '../src/generated/prisma/client.js'
 import { autoAssign } from '../src/modules/assignment.js'
 import { DEFAULT_CRITERIA } from '../src/modules/events.js'
 import { ensureDocuments } from '../src/modules/payments.js'
@@ -97,10 +97,24 @@ async function main() {
   const lrs = await lab('Laboratoire Réseaux et Systèmes', 'LRS', fsi.id, depInfo.id, 'Cybersécurité & réseaux', 33)
 
   // ───────── Utilisateurs ─────────
-  type U = { email: string; first: string; last: string; title?: string; position?: string; inst: string; fac?: string; dep?: string; lab?: string; roles: Array<{ role: RoleCode; facultyId?: string; departmentId?: string; laboratoryId?: string }>; expertise?: string[] }
+  type U = { email?: string; matricule?: string; account?: AccountRole; affiliation?: string; first: string; last: string; title?: string; position?: string; inst: string; fac?: string; dep?: string; lab?: string; roles: Array<{ role: RoleCode; facultyId?: string; departmentId?: string; laboratoryId?: string }>; expertise?: string[] }
+  // Profil principal (lu en base à la connexion) déduit du rôle global le plus élevé, sauf indication contraire.
+  const ROLE_TO_ACCOUNT: Array<[RoleCode, AccountRole]> = [
+    ['ADMIN', 'ADMIN'],
+    ['RECTORATE', 'RECTORAT_N3'],
+    ['DEAN', 'DEAN_N2'],
+    ['DEPARTMENT_HEAD', 'DEPARTMENT_N1'],
+    ['LAB_DIRECTOR', 'LAB_DIRECTOR'],
+    ['ORGANIZER', 'TEACHER'],
+    ['ATS_AGENT', 'ATS'],
+  ]
+  const accountOf = (u: U): AccountRole => u.account ?? ROLE_TO_ACCOUNT.find(([r]) => u.roles.some((x) => x.role === r))?.[1] ?? 'EXTERNAL'
   const mk = (u: U) =>
     prisma.user.create({
       data: {
+        role: accountOf(u),
+        matricule: u.matricule,
+        affiliation: u.affiliation,
         email: u.email,
         passwordHash,
         firstName: u.first,
@@ -135,10 +149,45 @@ async function main() {
   // Auteurs externes (3 établissements au total : UBMA, Guelma, USTHB)
   const author = await mk({ email: 'w.mansouri@univ-guelma.dz', first: 'Walid', last: 'Mansouri', title: 'Dr.', position: 'Auteur — Université de Guelma', inst: guelma.id, roles: [{ role: 'PARTICIPANT' }] })
   const authorUsthb = await mk({ email: 'l.kechiche@usthb.dz', first: 'Lyes', last: 'Kechiche', title: 'Pr.', position: 'Auteur — USTHB', inst: usthb.id, roles: [{ role: 'PARTICIPANT' }] })
-  const participant = await mk({ email: 'y.merabet@univ-annaba.dz', first: 'Yacine', last: 'Merabet', title: 'M.', position: 'Doctorant — LRI', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'PARTICIPANT' }] })
+  // Étudiant de démonstration : connexion par matricule (année 2023 + 8 chiffres)
+  const participant = await mk({ account: 'STUDENT', matricule: '202300471826', email: 'y.merabet@univ-annaba.dz', first: 'Yacine', last: 'Merabet', title: 'M.', position: 'Doctorant — LRI', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: lri.id, roles: [{ role: 'PARTICIPANT' }] })
   await mk({ email: 'm.zeghdoudi@univ-annaba.dz', first: 'Mourad', last: 'Zeghdoudi', title: 'Pr.', position: 'Directeur du LSELM (N4)', inst: ubma.id, fac: fsi.id, dep: depElec.id, lab: lselm.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: lselm.id }, { role: 'ORGANIZER' }] })
   const aouissi = await mk({ email: 'y.aouissi@univ-annaba.dz', first: 'Yasmina', last: 'Aouissi', title: 'Pr.', position: 'Directrice du LabGED (N4)', inst: ubma.id, fac: fsi.id, dep: depInfo.id, lab: labged.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: labged.id }, { role: 'ORGANIZER' }] })
   const saidi = await mk({ email: 'd.saidi@univ-annaba.dz', first: 'Djamel', last: 'Saidi', title: 'Pr.', position: 'Directeur du LPR (N4)', inst: ubma.id, fac: fs_.id, dep: depPhys.id, lab: lpr.id, roles: [{ role: 'LAB_DIRECTOR', laboratoryId: lpr.id }, { role: 'ORGANIZER' }] })
+
+  // Étudiants (matricule = année d'inscription + 8 chiffres ; e-mail facultatif)
+  const studentFirst = ['Imane', 'Rayane', 'Nesrine', 'Ayoub', 'Yasmine', 'Islam', 'Maroua', 'Abdelkader', 'Khadidja', 'Walid', 'Sabrina', 'Mohamed', 'Feriel', 'Seif', 'Lamia', 'Haithem', 'Amel', 'Akram', 'Rym', 'Bachir']
+  const studentLast = ['Bouaziz', 'Hamidi', 'Laib', 'Mekki', 'Boulahia', 'Chettibi', 'Djebbar', 'Ghanem', 'Kaci', 'Mebarki']
+  const studentPlaces = [
+    { fac: fsi.id, dep: depInfo.id, label: 'Département d’Informatique' },
+    { fac: fsi.id, dep: depElec.id, label: 'Département d’Électrotechnique' },
+    { fac: fs_.id, dep: depPhys.id, label: 'Département de Physique' },
+    { fac: fs_.id, dep: depBio.id, label: 'Département de Biologie' },
+  ]
+  const usedMatricules = new Set(['202300471826'])
+  for (let i = 0; i < studentFirst.length; i++) {
+    let matricule = ''
+    do matricule = `${2019 + Math.floor(rand() * 7)}${String(Math.floor(rand() * 1e8)).padStart(8, '0')}`
+    while (usedMatricules.has(matricule))
+    usedMatricules.add(matricule)
+    const place = studentPlaces[i % studentPlaces.length]
+    const first = studentFirst[i]
+    const last = studentLast[i % studentLast.length]
+    await mk({
+      account: 'STUDENT',
+      matricule,
+      // Un étudiant sur deux a renseigné une adresse e-mail
+      email: i % 2 === 0 ? `${first.toLowerCase()}.${last.toLowerCase()}@etu.univ-annaba.dz` : undefined,
+      first,
+      last,
+      position: i % 3 === 0 ? 'Étudiant en master' : 'Étudiant en licence',
+      inst: ubma.id,
+      fac: place.fac,
+      dep: place.dep,
+      affiliation: place.label,
+      roles: [{ role: 'PARTICIPANT' }],
+    })
+  }
 
   // ───────── Manifestations ─────────
   const defaultFees = { PRESENTER: 8000, LISTENER: 4000, STUDENT: 2000, STAFF: 3000 }
@@ -148,7 +197,15 @@ async function main() {
       data: {
         ...data,
         themes: { create: themes.map((name, i) => ({ name, nameEn: themesEn?.[i], position: i })) },
-        fees: { create: Object.entries(fees).map(([category, amount]) => ({ category: category as ParticipantCategory, amount })) },
+        // Tarif négociable : ±10 % autour du tarif de base, par pas de 10 DA
+        fees: {
+          create: Object.entries(fees).map(([category, amount]) => ({
+            category: category as ParticipantCategory,
+            amount,
+            minAmount: amount > 0 ? Math.floor((amount * 0.9) / 10) * 10 : null,
+            maxAmount: amount > 0 ? Math.ceil((amount * 1.1) / 10) * 10 : null,
+          })),
+        },
         criteria: { create: DEFAULT_CRITERIA.map((c, i) => ({ ...c, position: i })) },
       } as EvIn,
       include: { themes: true },
@@ -602,7 +659,8 @@ async function main() {
   const cats: ParticipantCategory[] = ['PRESENTER', 'LISTENER', 'STUDENT']
   const ciiaFees = { PRESENTER: 12000, LISTENER: 5000, STUDENT: 2500, STAFF: 4000 }
   const { sha256, randomToken } = await import('../src/common/auth.js')
-  async function register(eventId: string, slug: string, first: string, last: string, email: string, inst: string, cat: ParticipantCategory, amount: number, userId?: string, createdAt?: Date) {
+  async function register(eventId: string, slug: string, first: string, last: string, email: string, inst: string, cat: ParticipantCategory, base: number, userId?: string, createdAt?: Date, delta = 0) {
+    const amount = base + delta
     return prisma.registration.create({
       data: {
         reference: `INS-2026-${code(6)}`,
@@ -613,6 +671,9 @@ async function main() {
         email,
         institution: inst,
         category: cat,
+        basePrice: base,
+        negotiatedPrice: amount,
+        priceDelta: delta,
         amount,
         status: amount > 0 ? 'PENDING_PAYMENT' : 'CONFIRMED',
         confirmedAt: amount > 0 ? null : new Date(),
@@ -637,16 +698,18 @@ async function main() {
     const first = firstNames[i]
     const last = lastNames[i % lastNames.length]
     const email = `${first.toLowerCase()}.${last.toLowerCase()}${i}@exemple.dz`
-    const reg = await register(ciia.id, 'ciia-2027', first, last, email, pick(institutions), cat, ciiaFees[cat])
-    if (i < 22) await settlePaid(reg.id, ciia.id, ciiaFees[cat], pick(['CIB', 'EDAHABIA', 'SATIM'] as const), i % 7 === 3)
+    // Quelques tarifs négociés (−200 / +100 DA)
+    const delta = i % 5 === 1 ? -200 : i % 5 === 2 ? 100 : 0
+    const reg = await register(ciia.id, 'ciia-2027', first, last, email, pick(institutions), cat, ciiaFees[cat], undefined, undefined, delta)
+    if (i < 22) await settlePaid(reg.id, ciia.id, ciiaFees[cat] + delta, pick(['CIB', 'EDAHABIA', 'SATIM'] as const), i % 7 === 3)
     else if (i < 26) {
-      await prisma.paymentTransaction.create({ data: { registrationId: reg.id, reference: `TX-2026-${code(10)}`, idempotencyKey: `seed-${reg.id}-f`, provider: 'CIB', amount: ciiaFees[cat], status: 'FAILED', failureReason: 'Transaction refusée par la banque émettrice', cardLast4: '0002', completedAt: new Date() } })
+      await prisma.paymentTransaction.create({ data: { registrationId: reg.id, reference: `TX-2026-${code(10)}`, idempotencyKey: `seed-${reg.id}-f`, provider: 'CIB', amount: ciiaFees[cat] + delta, status: 'FAILED', failureReason: 'Transaction refusée par la banque émettrice', cardLast4: '0002', completedAt: new Date() } })
     }
   }
 
   // Le participant de démonstration : inscrit et payé à la JSI'26 ; en attente à la CIIA
-  const pReg = await register(jsi.id, 'jsi-2026', 'Yacine', 'Merabet', participant.email, 'Université Badji Mokhtar – Annaba', 'PRESENTER', 8000, participant.id)
-  await settlePaid(pReg.id, jsi.id, 8000, 'CIB')
+  const pReg = await register(jsi.id, 'jsi-2026', 'Yacine', 'Merabet', participant.email!, 'Université Badji Mokhtar – Annaba', 'PRESENTER', 8000, participant.id, undefined, -200)
+  await settlePaid(pReg.id, jsi.id, 7800, 'CIB')
 
   // JSI'26 : quelques inscrits supplémentaires
   for (let i = 0; i < 8; i++) {
@@ -657,7 +720,7 @@ async function main() {
 
   // Séminaire passé : présences enregistrées et attestations délivrées
   const pastFees = { PRESENTER: 3000, LISTENER: 1500, STUDENT: 0, STAFF: 1000 }
-  const pastParticipant = await register(past.id, 'sem-rayonnements-2026', 'Yacine', 'Merabet', participant.email, 'Université Badji Mokhtar – Annaba', 'LISTENER', 1500, participant.id, daysFromNow(-40))
+  const pastParticipant = await register(past.id, 'sem-rayonnements-2026', 'Yacine', 'Merabet', participant.email!, 'Université Badji Mokhtar – Annaba', 'LISTENER', 1500, participant.id, daysFromNow(-40))
   await settlePaid(pastParticipant.id, past.id, 1500, 'CIB')
   const pastRegs = [pastParticipant]
   for (let i = 0; i < 9; i++) {

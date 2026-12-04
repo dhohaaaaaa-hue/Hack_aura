@@ -130,7 +130,7 @@ export async function loadPlanningData(eventId: string, submissionIds?: string[]
     .filter((m) => m.user.isActive)
     .map((m) => ({
       id: m.userId,
-      email: m.user.email,
+      email: (m.user.email ?? '').toLowerCase(),
       institutionId: m.user.institutionId,
       institutionNames: [m.user.institution?.name, m.user.institution?.acronym].filter(Boolean).map((n) => normalise(n!)),
       maxLoad: m.maxLoad,
@@ -153,7 +153,7 @@ export async function loadPlanningData(eventId: string, submissionIds?: string[]
     }
   }
   const subs: SubmissionForPlan[] = target.map((s) => {
-    const emails = [...new Set([...s.authors.map((a) => a.email.toLowerCase()), s.submitter.email.toLowerCase()])]
+    const emails = [...new Set([...s.authors.map((a) => a.email.toLowerCase()), ...(s.submitter.email ? [s.submitter.email.toLowerCase()] : [])])].filter(Boolean)
     return {
       id: s.id,
       number: s.number,

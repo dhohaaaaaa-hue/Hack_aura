@@ -42,29 +42,47 @@ pnpm install
 pnpm dev                          # http://localhost:3000 (BACKEND_URL=http://localhost:4000 par défaut)
 ```
 
-## Comptes de démonstration
+## Comptes et connexion
 
-Mot de passe commun : **`demo1234`**. Les comptes sont aussi proposés en un clic sur la page de connexion.
+Les comptes sont dans la table `User` (migration + jeu de démonstration). Chaque compte a un **profil** en base (`role` : étudiant, enseignant, directeur de laboratoire, ATS, doyen N2, rectorat N3, chef de département N1, externe, administrateur). À la connexion, le serveur cherche l’identifiant en base, lit ce profil et ouvre l’espace correspondant : le rôle n’est jamais pris du navigateur. Les rôles par manifestation (président du comité, évaluateur, auteur) s’ajoutent au profil, comme le prévoit le cahier des charges.
 
-| Profil | E-mail |
+- **Étudiants** : connexion par **matricule** (12 chiffres : l’année sur 4 chiffres suivie de 8 chiffres, par exemple `202300471826`). L’e-mail est facultatif et ne permet pas de se connecter.
+- **Personnel et comptes externes** : connexion par **e-mail**.
+- La base impose ces règles : matricule unique au bon format, e-mail unique, matricule obligatoire pour un étudiant, e-mail obligatoire pour les autres.
+
+Le formulaire de connexion propose « Étudiant / Personnel ». Mot de passe commun des comptes de démonstration : **`demo1234`**. Le menu « Compte de démonstration » de la page de connexion pré-remplit l’identifiant.
+
+| Profil | Identifiant |
 |---|---|
-| Organisateur | `a.bouzid@univ-annaba.dz` |
+| Étudiant (doctorant, participant) | matricule `202300471826` |
+| Étudiante (e-mail de contact enregistré) | matricule `202351981866` |
+| Étudiant sans e-mail enregistré | matricule `202569871556` |
+| Organisatrice (enseignante) | `a.bouzid@univ-annaba.dz` |
 | Directeur de laboratoire (N4, peut proposer) | `n.farah@univ-annaba.dz` |
 | Chef de département (N1, avis) | `chef.info@univ-annaba.dz` |
 | Doyen (N2) | `doyen.fsi@univ-annaba.dz` |
 | Rectorat (N3) | `vrpg@univ-annaba.dz` |
-| Président(e) du comité scientifique | `k.benmerzoug@univ-annaba.dz` |
+| Présidente du comité scientifique | `k.benmerzoug@univ-annaba.dz` |
 | Évaluateur interne | `r.hamdi@univ-annaba.dz` |
 | Évaluatrice externe (Lyon) | `s.laurent@univ-lyon.fr` |
 | Évaluateur externe (Sfax) | `a.chaouch@usf.tn` |
 | Auteur externe (Guelma) | `w.mansouri@univ-guelma.dz` |
-| Participant | `y.merabet@univ-annaba.dz` |
 | Agent ATS (accueil, scan des badges) | `n.belaid@univ-annaba.dz` |
 | Administrateur | `admin@univ-annaba.dz` |
 
-Un même compte peut cumuler plusieurs espaces (par exemple organisateur et président du comité) : le menu du profil propose « Changer d’espace ». Les rôles sont **toujours** déterminés par le serveur.
+Le jeu de démonstration contient 21 étudiants (matricules générés : année + 8 chiffres), 14 membres du personnel et 4 comptes externes. Un même compte peut cumuler plusieurs espaces (par exemple organisatrice et présidente du comité) : le menu du profil propose « Changer d’espace ».
 
 Cartes de test de la passerelle simulée : `4242 4242 4242 4242` (accepté), `4000 0000 0000 0002` (refusé, fonds insuffisants), `4000 0000 0000 0119` (sans réponse puis échec).
+
+## Règles d’inscription, de badge et d’attestation
+
+| Règle | Détail (toujours vérifié par le serveur) |
+|---|---|
+| Tarif négocié | Chaque catégorie a un tarif de base et, si l’organisateur le souhaite, des bornes min/max. Le participant ajuste son tarif avec « − / + » par pas de 10 DA (saisie manuelle en multiples de 10). Le serveur refuse un tarif hors bornes ou non multiple de 10 et recalcule le montant : un montant envoyé par le navigateur n’est jamais repris. |
+| Tarif affiché | L’inscription conserve tarif de base, tarif négocié et écart. Page d’inscription, reçu et badge affichent « Tarif : 1 500 DA (−200) » (signe toujours indiqué, rien si l’écart est nul). Le montant payé est le tarif négocié. |
+| Badge unique | Un seul badge par inscription : index unique `(kind, registrationId)` et création `INSERT … ON CONFLICT DO NOTHING`, quel que soit le nombre de paiements, de nouveaux essais ou de clics. « Mon badge » n’affiche que les inscriptions de la personne connectée. |
+| Attestation | Disponible seulement après la fin de la manifestation (dernier jour à l’heure de fin, dans le fuseau de la manifestation, `Africa/Algiers` par défaut) et pour les participants présents. Avant : bouton désactivé « Disponible après la fin de l’événement » et réponse 403 du serveur, sans génération de PDF. |
+| Laboratoire « Autre » | Le formulaire de proposition propose « Autre (écrire) » ; le nom saisi est enregistré et affiché comme structure organisatrice (tableaux de bord, page publique, attestation). |
 
 ## Scénario du jury (22 étapes)
 
@@ -79,7 +97,7 @@ Le scénario officiel est automatisé deux fois :
    node jury-scenario.mjs http://localhost:3000     # API et frontend démarrés, base de démonstration chargée
    ```
 
-   Chaque étape produit une capture dans `e2e/out/` et le bilan dans `e2e/out/results.json`. Le script crée ses propres données (titres suffixés) : il peut être rejoué sans réinitialiser la base.
+   Chaque étape produit une capture dans `e2e/out/` et le bilan dans `e2e/out/results.json`. Le script crée ses propres données (titres suffixés) : il peut être rejoué sans réinitialiser la base. À l’étape 21, il vérifie que l’attestation est verrouillée, puis avance la date de fin de sa manifestation dans la base (`E2E_DATABASE_URL`, par défaut la base locale) pour simuler la clôture.
 
 | # | Étape | Écran |
 |---|---|---|
@@ -95,12 +113,12 @@ Le scénario officiel est automatisé deux fois :
 | 10 | Les évaluateurs notent la grille pondérée | Formulaire d’évaluation |
 | 11 | Le président accepte la communication | Espace › Comité scientifique |
 | 12 | L’auteur télécharge le rapport anonymisé (Évaluateur A/B) | Espace › Mes soumissions |
-| 13 | Un participant s’inscrit sans compte | `/manifestations/<slug>/inscription` |
+| 13 | Un participant s’inscrit sans compte et négocie son tarif (−20 DA) | `/manifestations/<slug>/inscription` |
 | 14 | Premier paiement refusé, l’inscription est conservée | Étape Paiement |
 | 15–16 | Second paiement accepté, sans double débit (double clic compris) | Étape Paiement |
 | 17–18 | Reçu PDF et badge QR téléchargés | Étape Confirmation |
 | 19–20 | L’agent ATS enregistre la présence, un second passage est détecté | Espace › Contrôle des présences |
-| 21 | Émission des attestations, téléchargement par le participant | Fiche de la manifestation / Confirmation |
+| 21 | Attestation verrouillée avant la fin, puis téléchargée par le participant présent | Fiche de la manifestation / Confirmation |
 | 22 | Vérification publique de l’attestation, sans données privées | `/verification?code=…` |
 
 ## Modules
@@ -134,7 +152,7 @@ Le scénario officiel est automatisé deux fois :
 
 | Commande | Dossier | Contenu |
 |---|---|---|
-| `npm test` | `backend/` | 44 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
+| `npm test` | `backend/` | 65 tests (Vitest + Supertest) dont le scénario du jury, sur une base `r6_test` dédiée |
 | `npm run lint` / `npm run typecheck` | `backend/` | ESLint (typescript-eslint) et TypeScript strict |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | `frontend/` | ESLint (config Next), TypeScript, build de production |
 | `node e2e/jury-scenario.mjs` | racine | Scénario du jury dans Chromium |

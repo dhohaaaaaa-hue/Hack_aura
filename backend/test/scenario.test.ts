@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readPdfMetadata } from '../src/common/pdf.js'
 import { prisma } from '../src/common/prisma.js'
-import { ACCOUNTS, anon, inDays, login, makePdf } from './helpers.js'
+import { ACCOUNTS, anon, endEventNow, inDays, login, makePdf } from './helpers.js'
 
 type Agent = Awaited<ReturnType<typeof login>>
 
@@ -268,8 +268,14 @@ describe('Scénario officiel du jury (22 étapes)', () => {
   })
 
   it('21. le participant reçoit son attestation après la manifestation', async () => {
+    // Avant la fin de la manifestation : 403, aucun PDF, aucune attestation créée
     const before = await anon().get(`/api/registrations/${registrationRef}/certificate?token=${accessToken}`)
-    expect(before.status).toBe(409) // pas encore délivrée
+    expect(before.status).toBe(403)
+    expect(before.body.error.message).toBe('Disponible après la fin de l’événement')
+    expect((await labDirector.post(`/api/events/${eventId}/certificates/issue`)).status).toBe(403)
+    expect(await prisma.generatedDocument.count({ where: { kind: 'CERTIFICATE', registration: { reference: registrationRef } } })).toBe(0)
+    // La manifestation se termine
+    await endEventNow(eventId)
     const issue = await labDirector.post(`/api/events/${eventId}/certificates/issue`)
     expect(issue.body.issued).toBe(1)
     const res = await anon().get(`/api/registrations/${registrationRef}/certificate?token=${accessToken}`).buffer(true).parse(pdfParser as never)

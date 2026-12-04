@@ -3,7 +3,11 @@
 import { QRCodeSVG } from 'qrcode.react'
 import { UniversityLogo } from '@/components/brand/logo'
 import { categoryLabels, formatDate, formatDateRange, formatDZD } from '@/lib/labels'
+import { priceWithDelta } from '@/lib/pricing'
 import type { Registration, ScientificEvent } from '@/lib/types'
+
+/** « Tarif : 1 500 DA (−200) » */
+export const priceLineOf = (r: Registration) => `Tarif : ${priceWithDelta(r.negotiatedPrice ?? r.amount, r.priceDelta, formatDZD)}`
 
 export function ParticipantBadge({ registration, event }: { registration: Registration; event: ScientificEvent }) {
   return (
@@ -23,6 +27,7 @@ export function ParticipantBadge({ registration, event }: { registration: Regist
         <span className="rounded-full bg-primary px-3 py-1 text-xs font-bold tracking-wide text-primary-foreground uppercase">
           {categoryLabels[registration.category]}
         </span>
+        <p className="text-xs font-semibold text-foreground tabular-nums">{priceLineOf(registration)}</p>
         <div className="rounded-xl border bg-background p-3">
           <QRCodeSVG value={`R6B:${registration.qrCode}`} size={132} fgColor="#14213d" level="M" title={`Badge ${registration.badgeNumber ?? ''}`} />
         </div>
@@ -100,14 +105,14 @@ export function Receipt({ registration, event }: { registration: Registration; e
       <table className="w-full text-sm">
         <thead><tr className="border-y bg-surface text-left"><th className="p-3 font-semibold">Désignation</th><th className="p-3 text-right font-semibold">Montant</th></tr></thead>
         <tbody>
-          <tr className="border-b"><td className="p-3">Frais d’inscription – {categoryLabels[registration.category]}</td><td className="p-3 text-right tabular-nums">{formatDZD(registration.amount)}</td></tr>
+          <tr className="border-b"><td className="p-3">Frais d’inscription – {categoryLabels[registration.category]}</td><td className="p-3 text-right tabular-nums">{priceLineOf(registration).replace(/^Tarif : /, '')}</td></tr>
           <tr><td className="p-3 font-semibold">Total réglé</td><td className="p-3 text-right font-heading text-lg font-bold text-primary tabular-nums">{formatDZD(p?.amount ?? 0)}</td></tr>
         </tbody>
       </table>
       <footer className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
         <p>Mode de paiement : {p?.method ?? '—'} · Date : {p ? formatDate(p.paidAt) : '—'}</p>
-        {registration.documents?.receipt && <p>Code de vérification : <span className="font-mono">{registration.documents.receipt}</span> (page « Vérifier un document »).</p>}
-        <p>Paiement effectué via une passerelle simulée – document de démonstration sans valeur comptable.</p>
+        {registration.documents?.receipt && <p>Code de vérification : <span className="font-mono">{registration.documents.receipt}</span></p>}
+        <p>Paiement simulé : aucune transaction bancaire réelle.</p>
       </footer>
     </article>
   )

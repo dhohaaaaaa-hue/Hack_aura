@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { config } from '../config.js'
-import type { RoleCode, User, UserRole } from '../generated/prisma/client.js'
+import type { AccountRole, RoleCode, User, UserRole } from '../generated/prisma/client.js'
 import { forbidden, HttpError } from './errors.js'
 import { prisma } from './prisma.js'
 
@@ -36,10 +36,48 @@ const GLOBAL_TO_UI: Record<RoleCode, UiRole> = {
   PARTICIPANT: 'participant',
 }
 
+/** Profil principal (table User) → rôle d'interface par défaut et rôle global impliqué. */
+export const ACCOUNT_UI_ROLE: Record<AccountRole, UiRole | null> = {
+  STUDENT: 'participant',
+  TEACHER: 'organisateur',
+  LAB_DIRECTOR: 'directeur_labo',
+  ATS: 'agent_ats',
+  DEAN_N2: 'doyen',
+  RECTORAT_N3: 'rectorat',
+  DEPARTMENT_N1: 'chef_departement',
+  EXTERNAL: null, // espace choisi selon les rôles par manifestation (évaluateur, auteur, participant)
+  ADMIN: 'admin',
+}
+export const ACCOUNT_ROLE_CODE: Record<AccountRole, RoleCode> = {
+  STUDENT: 'PARTICIPANT',
+  TEACHER: 'ORGANIZER',
+  LAB_DIRECTOR: 'LAB_DIRECTOR',
+  ATS: 'ATS_AGENT',
+  DEAN_N2: 'DEAN',
+  RECTORAT_N3: 'RECTORATE',
+  DEPARTMENT_N1: 'DEPARTMENT_HEAD',
+  EXTERNAL: 'PARTICIPANT',
+  ADMIN: 'ADMIN',
+}
+export const ACCOUNT_ROLE_LABEL: Record<AccountRole, string> = {
+  STUDENT: 'Étudiant',
+  TEACHER: 'Enseignant-chercheur',
+  LAB_DIRECTOR: 'Directeur de laboratoire (N4)',
+  ATS: 'Personnel ATS',
+  DEAN_N2: 'Doyen (N2)',
+  RECTORAT_N3: 'Rectorat (N3)',
+  DEPARTMENT_N1: 'Chef de département (N1)',
+  EXTERNAL: 'Externe',
+  ADMIN: 'Administrateur',
+}
+
+/** Matricule étudiant : année sur 4 chiffres suivie de 8 chiffres. */
+export const MATRICULE_RE = /^\d{12}$/
+
 export interface AuthContext {
   user: Pick<
     User,
-    'id' | 'email' | 'firstName' | 'lastName' | 'title' | 'institutionId' | 'facultyId' | 'departmentId' | 'laboratoryId' | 'position'
+    'id' | 'role' | 'email' | 'firstName' | 'lastName' | 'title' | 'institutionId' | 'facultyId' | 'departmentId' | 'laboratoryId' | 'position'
   >
   roles: Set<RoleCode>
   scopes: UserRole[]
@@ -75,13 +113,16 @@ export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('b
  * rôles globaux + rôles par manifestation (président / évaluateur du comité, auteur).
  */
 export async function availableUiRoles(userId: string): Promise<UiRole[]> {
-  const [roles, committee, submissions, registrations] = await Promise.all([
+  const [account, roles, committee, submissions, registrations] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } }),
     prisma.userRole.findMany({ where: { userId } }),
     prisma.committeeMember.findMany({ where: { userId }, select: { role: true, isEvaluator: true } }),
     prisma.submission.count({ where: { submitterId: userId } }),
     prisma.registration.count({ where: { userId } }),
   ])
   const set = new Set<UiRole>(roles.map((r) => GLOBAL_TO_UI[r.role]))
+  // Le profil enregistré en base donne toujours accès à son espace.
+  set.add(GLOBAL_TO_UI[ACCOUNT_ROLE_CODE[account.role]])
   if (committee.some((c) => c.role === 'PRESIDENT')) set.add('president_comite')
   if (committee.some((c) => c.isEvaluator && c.role === 'MEMBER')) set.add('evaluateur')
   // Tout titulaire d'un compte peut soumettre une communication : l'espace auteur est proposé
@@ -104,7 +145,11 @@ const PRIORITY: UiRole[] = [
   'participant',
   'admin',
 ]
-export const defaultUiRole = (roles: UiRole[]) => PRIORITY.find((r) => roles.includes(r)) ?? 'participant'
+export const defaultUiRole = (roles: UiRole[], account?: AccountRole) => {
+  const primary = account ? ACCOUNT_UI_ROLE[account] : null
+  if (primary && roles.includes(primary)) return primary
+  return PRIORITY.find((r) => roles.includes(r)) ?? 'participant'
+}
 
 // ─────────── Sessions (JWT + table Session pour la révocation) ───────────
 
@@ -164,6 +209,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     req.auth = {
       user: {
         id: u.id,
+        role: u.role,
         email: u.email,
         firstName: u.firstName,
         lastName: u.lastName,
@@ -174,7 +220,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
         laboratoryId: u.laboratoryId,
         position: u.position,
       },
-      roles: new Set(u.roles.map((r) => r.role)),
+      roles: new Set([...u.roles.map((r) => r.role), ACCOUNT_ROLE_CODE[u.role]]),
       scopes: u.roles,
       sessionId: session.id,
       activeRole: session.activeRole as UiRole,

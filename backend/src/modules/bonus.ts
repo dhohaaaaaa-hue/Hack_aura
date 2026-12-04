@@ -101,7 +101,7 @@ async function registrationForReservation(req: Request, auth: AuthContext | null
   const r = await prisma.registration.findFirst({ where: { OR: [{ id: ref }, { reference: ref }] } })
   if (!r) throw notFound('Inscription introuvable.')
   const token = req.get('x-registration-token') ?? (typeof req.query.token === 'string' ? req.query.token : undefined)
-  const owner = (auth && (r.userId === auth.user.id || r.email.toLowerCase() === auth.user.email.toLowerCase())) || (token && sha256(token) === r.accessTokenHash)
+  const owner = (auth && (r.userId === auth.user.id || (!!auth.user.email && r.email.toLowerCase() === auth.user.email.toLowerCase()))) || (token && sha256(token) === r.accessTokenHash)
   if (!owner) throw forbidden()
   return r
 }
@@ -149,7 +149,7 @@ route(
   { method: 'get', path: '/reservations/mine', tags: ['M6 · Hébergement'], summary: 'Mes réservations', auth: true },
   async ({ auth }) => {
     const rows = await prisma.accommodationReservation.findMany({
-      where: { registration: { OR: [{ userId: auth.user.id }, { email: { equals: auth.user.email, mode: 'insensitive' } }] } },
+      where: { registration: { OR: [{ userId: auth.user.id }, ...(auth.user.email ? [{ email: { equals: auth.user.email, mode: 'insensitive' as const } }] : [])] } },
       include: { accommodation: { include: { event: { select: { id: true, title: true } } } }, registration: { select: { reference: true } } },
       orderBy: { createdAt: 'desc' },
     })

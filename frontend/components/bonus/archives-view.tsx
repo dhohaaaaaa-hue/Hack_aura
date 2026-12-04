@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 import { Archive, BookOpen, Download, FileText, Fingerprint, Library, Loader2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
-import { DemoNotice, EmptyState, PageHeader, SectionCard } from '@/components/shared/page-blocks'
+import { EmptyState, PageHeader, SectionCard } from '@/components/shared/page-blocks'
 import { SimpleSelect } from '@/components/shared/simple-select'
 import { ToneBadge } from '@/components/shared/status-badge'
 import { Button } from '@/components/ui/button'
@@ -162,7 +162,6 @@ export function ArchivesView() {
                   </Button>
                 </div>
               )}
-              <DemoNotice>Les API de la bibliothèque (BIB), d’ASJP/CERIST et l’attribution DOI sont simulées : aucun système externe n’est contacté.</DemoNotice>
             </div>
           </SectionCard>
         </div>

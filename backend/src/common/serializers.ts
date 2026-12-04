@@ -1,3 +1,5 @@
+import { feeBounds, PRICE_STEP } from './pricing.js'
+import { eventEndsAt, eventHasEnded } from './event-time.js'
 /**
  * Adaptateurs base de données → modèles du frontend (frontend/lib/types.ts).
  * Les énumérations anglaises de la base sont converties vers les valeurs françaises de l'interface.
@@ -156,7 +158,7 @@ export function serializeEvent(ev: EventWithAll, opts: { admin: boolean; permiss
   const fees = Object.fromEntries(
     (['PRESENTER', 'LISTENER', 'STUDENT', 'STAFF'] as const).map((c) => [categoryUi[c], num(ev.fees.find((f) => f.category === c)?.amount) ?? 0]),
   )
-  const lab = ev.laboratory ? `${ev.laboratory.name} (${ev.laboratory.acronym})` : ''
+  const lab = ev.laboratory ? `${ev.laboratory.name} (${ev.laboratory.acronym})` : (ev.laboratoryOther ?? '')
   const base = {
     id: ev.id,
     slug: ev.slug,
@@ -171,6 +173,9 @@ export function serializeEvent(ev: EventWithAll, opts: { admin: boolean; permiss
     themeOptions: ev.themes.map((t) => ({ id: t.id, name: t.name, nameEn: t.nameEn ?? undefined })),
     laboratory: lab,
     laboratoryId: ev.laboratoryId ?? undefined,
+    laboratoryOther: ev.laboratoryOther ?? undefined,
+    endTime: ev.endTime,
+    timezone: ev.timezone,
     faculty: ev.faculty.name,
     facultyId: ev.facultyId,
     department: ev.department?.name,
@@ -200,6 +205,12 @@ export function serializeEvent(ev: EventWithAll, opts: { admin: boolean; permiss
     speakers: ev.speakers as unknown[],
     contactEmail: ev.contactEmail,
     fees,
+    feeBounds: Object.fromEntries(
+      ev.fees.map((f) => {
+        const b = feeBounds(f)
+        return [categoryUi[f.category], { base: b.base, min: b.min, max: b.max, step: PRICE_STEP, negotiable: b.negotiable }]
+      }),
+    ),
     cfp: {
       published: ev.cfpPublished,
       isOpen: isCfpOpen(ev),
@@ -403,7 +414,7 @@ export const registrationInclude = {
   transactions: { orderBy: { createdAt: 'desc' } },
   attendances: { orderBy: { checkedInAt: 'asc' } },
   documents: true,
-  event: { select: { id: true, title: true, slug: true, startDate: true, endDate: true } },
+  event: { select: { id: true, title: true, slug: true, startDate: true, endDate: true, endTime: true, timezone: true } },
 } satisfies Prisma.RegistrationInclude
 
 export type RegistrationWithAll = Prisma.RegistrationGetPayload<{ include: typeof registrationInclude }>
@@ -426,6 +437,9 @@ export function serializeRegistration(r: RegistrationWithAll, opts: { includeQr:
     category: categoryUi[r.category],
     status: registrationStatusUi(r.status, paid),
     amount: Number(r.amount),
+    basePrice: Number(r.basePrice),
+    negotiatedPrice: Number(r.negotiatedPrice),
+    priceDelta: Number(r.priceDelta),
     createdAt: day(r.createdAt)!,
     badgeNumber: r.badgeNumber,
     payment: r.payment
@@ -452,5 +466,11 @@ export function serializeRegistration(r: RegistrationWithAll, opts: { includeQr:
     attendedAt: firstAttendance ? firstAttendance.checkedInAt.toISOString() : undefined,
     attendanceDays: r.attendances.map((a) => day(a.day)),
     documents: { receipt: doc('RECEIPT'), badge: doc('BADGE'), certificate: doc('CERTIFICATE') },
+    certificate: {
+      availableAt: eventEndsAt(r.event).toISOString(),
+      eventEnded: eventHasEnded(r.event),
+      /** Téléchargeable : manifestation terminée ET présence enregistrée. */
+      available: eventHasEnded(r.event) && r.status === 'CONFIRMED' && r.attendances.length > 0,
+    },
   }
 }

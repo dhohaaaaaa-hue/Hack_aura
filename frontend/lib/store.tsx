@@ -63,6 +63,8 @@ export interface RegisterInput {
   lastName?: string
   email?: string
   phone?: string
+  /** Tarif proposé (multiple de 10 DA, dans les bornes) — revalidé par le serveur */
+  negotiatedPrice?: number
 }
 
 export interface ReviewInput {
@@ -79,9 +81,12 @@ interface AppState {
   loading: boolean
   events: ScientificEvent[]
   papers: Paper[]
+  /** Inscriptions gérées (personnel) ou personnelles (participant). */
   registrations: Registration[]
+  /** Inscriptions de l'utilisateur lui-même (compte + inscriptions sans compte de ce navigateur). */
+  myRegistrations: Registration[]
   notifications: Notification[]
-  login: (email: string, password: string) => Promise<DemoUser>
+  login: (identifier: string, password: string) => Promise<DemoUser>
   logout: () => Promise<void>
   switchRole: (role: Role) => Promise<void>
   refresh: () => Promise<void>
@@ -157,6 +162,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [privateEvents, setPrivateEvents] = useState<ScientificEvent[]>([])
   const [papers, setPapers] = useState<Paper[]>([])
   const [registrations, setRegistrations] = useState<Registration[]>([])
+  const [myRegistrations, setMyRegistrations] = useState<Registration[]>([])
   const [notifications, setNotifications] = useState<Notification[]>([])
   const userRef = useRef<DemoUser | null>(null)
   useLayoutEffect(() => {
@@ -197,35 +203,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshRegistrations = useCallback(async () => {
     const u = userRef.current
-    const out: Registration[] = []
-    const seen = new Set<string>()
-    const add = (r: Registration, token?: string) => {
-      if (seen.has(r.id)) return
-      seen.add(r.id)
-      out.push(token ? { ...r, accessToken: token } : r)
-    }
-    try {
-      if (u && STAFF_REGISTRATION_ROLES.includes(u.role)) {
-        const res = await apiFetch<Paged<Registration>>('/registrations', { query: { pageSize: 200 } })
-        res.items.forEach((r) => add(r))
-      } else if (u) {
-        ;(await apiFetch<Registration[]>('/registrations/mine')).forEach((r) => add(r))
+    const collect = () => {
+      const out: Registration[] = []
+      const seen = new Set<string>()
+      const add = (r: Registration, token?: string) => {
+        if (seen.has(r.id)) return
+        seen.add(r.id)
+        out.push(token ? { ...r, accessToken: token } : r)
       }
-    } catch {
-      /* liste vide */
+      return { out, add }
     }
-    // Inscriptions sans compte réalisées depuis ce navigateur
-    if (!u || !STAFF_REGISTRATION_ROLES.includes(u.role)) {
-      const guests = readGuestRegistrations()
-      await Promise.all(
-        guests.map((g) =>
-          apiFetch<Registration>(`/registrations/${encodeURIComponent(g.reference)}`, { headers: tokenHeader(g.token) })
-            .then((r) => add(r, g.token))
-            .catch(() => undefined),
-        ),
-      )
+    // Inscriptions de l'utilisateur lui-même : jamais celles des autres, même pour le personnel.
+    const mine = collect()
+    if (u) {
+      try {
+        ;(await apiFetch<Registration[]>('/registrations/mine')).forEach((r) => mine.add(r))
+      } catch {
+        /* liste vide */
+      }
     }
-    setRegistrations(out)
+    const guests = readGuestRegistrations()
+    await Promise.all(
+      guests.map((g) =>
+        apiFetch<Registration>(`/registrations/${encodeURIComponent(g.reference)}`, { headers: tokenHeader(g.token) })
+          .then((r) => mine.add(r, g.token))
+          .catch(() => undefined),
+      ),
+    )
+    let managed = mine.out
+    if (u && STAFF_REGISTRATION_ROLES.includes(u.role)) {
+      const staff = collect()
+      try {
+        const res = await apiFetch<Paged<Registration>>('/registrations', { query: { pageSize: 200 } })
+        res.items.forEach((r) => staff.add(r))
+      } catch {
+        /* liste vide */
+      }
+      managed = staff.out
+    }
+    setMyRegistrations(mine.out)
+    setRegistrations(managed)
   }, [])
 
   const refreshNotifications = useCallback(async () => {
@@ -282,8 +299,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return [...byId.values()]
   }, [publicEvents, privateEvents])
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await apiFetch<{ user: DemoUser }>('/auth/login', { body: { email, password } })
+  const login = useCallback(async (identifier: string, password: string) => {
+    const res = await apiFetch<{ user: DemoUser }>('/auth/login', { body: { identifier, password } })
     userRef.current = res.user
     setUser(res.user)
     return res.user
@@ -298,6 +315,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setPrivateEvents([])
       setPapers([])
       setRegistrations([])
+      setMyRegistrations([])
       setNotifications([])
     }
   }, [])
@@ -321,7 +339,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         themes: event.themes.filter(Boolean),
         themesEn: event.themesEn,
         laboratoryId: event.laboratoryId,
-        laboratory: event.laboratory || undefined,
+        laboratory: event.laboratoryOther ? undefined : event.laboratory || undefined,
+        laboratoryOther: event.laboratoryOther || undefined,
         facultyId: event.facultyId,
         responsible: event.responsible,
         startDate: event.startDate,
@@ -338,6 +357,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         program: event.program,
         speakers: event.speakers,
         fees: event.fees,
+        feeBounds: event.feeBounds
+          ? Object.fromEntries(Object.entries(event.feeBounds).map(([c, b]) => [c, b.negotiable ? { min: b.min, max: b.max } : { min: null, max: null }]))
+          : undefined,
+        endTime: event.endTime || undefined,
         submit,
       }
       const saved = exists
@@ -457,6 +480,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       events,
       papers,
       registrations,
+      myRegistrations,
       notifications,
       login,
       logout,
@@ -481,7 +505,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllRead,
       markRead,
     }),
-    [user, ready, loading, events, papers, registrations, notifications, login, logout, switchRole, refresh, refreshEvents, refreshPapers, refreshRegistrations, refreshNotifications, saveEvent, decideEvent, submitPaper, submitReview, assignReviewer, autoAssign, setFinalDecision, register, pay, cancelRegistration, markAttendance, markAllRead, markRead],
+    [user, ready, loading, events, papers, registrations, myRegistrations, notifications, login, logout, switchRole, refresh, refreshEvents, refreshPapers, refreshRegistrations, refreshNotifications, saveEvent, decideEvent, submitPaper, submitReview, assignReviewer, autoAssign, setFinalDecision, register, pay, cancelRegistration, markAttendance, markAllRead, markRead],
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

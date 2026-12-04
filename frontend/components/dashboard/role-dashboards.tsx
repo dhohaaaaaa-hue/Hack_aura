@@ -267,7 +267,7 @@ function AuteurDashboard() {
 }
 
 function ParticipantDashboard() {
-  const { registrations, events } = useApp()
+  const { myRegistrations: registrations, events } = useApp()
   const mine = registrations
   const today = new Date().toISOString().slice(0, 10)
   const next = mine.find((r) => r.status !== 'annulee' && (events.find((e) => e.id === r.eventId)?.endDate ?? '') >= today)

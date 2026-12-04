@@ -1,3 +1,4 @@
+import { assertFeeBounds } from '../common/pricing.js'
 import { Router } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
@@ -53,6 +54,8 @@ const eventBody = z
     themesEn: z.array(z.string().trim().max(150)).optional(),
     laboratoryId: z.string().optional(),
     laboratory: z.string().optional(),
+    /** Option « Autre (écrire) » : structure organisatrice absente de la liste. */
+    laboratoryOther: z.string().trim().max(200).optional(),
     departmentId: z.string().optional(),
     facultyId: z.string().optional(),
     responsible: z.string().trim().min(3).max(150),
@@ -70,9 +73,16 @@ const eventBody = z
     program: z.array(z.object({ day: z.string().max(80), time: z.string().max(20), title: z.string().max(300), speaker: z.string().max(150).optional() })).max(200).optional(),
     speakers: z.array(z.object({ name: z.string().max(150), affiliation: z.string().max(200), topic: z.string().max(300) })).max(50).optional(),
     fees: z.record(z.string(), z.coerce.number().min(0).max(1e7)).optional(),
+    /** Bornes du tarif négociable par catégorie (multiples de 10 DA). Absentes : tarif fixe. */
+    feeBounds: z
+      .record(z.string(), z.object({ min: z.coerce.number().int().min(0).max(1e7).nullable().optional(), max: z.coerce.number().int().min(0).max(1e7).nullable().optional() }))
+      .optional(),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure de fin au format HH:MM.').optional(),
     submit: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.laboratoryOther !== undefined && v.laboratoryOther.length < 3)
+      ctx.addIssue({ code: 'custom', path: ['laboratoryOther'], message: 'Précisez le laboratoire organisateur (3 caractères minimum).' })
     if (v.endDate < v.startDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'La date de fin doit suivre la date de début.' })
     if (v.submissionDeadline && v.submissionDeadline >= v.startDate)
       ctx.addIssue({ code: 'custom', path: ['submissionDeadline'], message: 'La date limite doit précéder le début de la manifestation.' })
@@ -80,7 +90,8 @@ const eventBody = z
 
 type EventBody = z.infer<typeof eventBody>
 
-async function resolveLaboratory(body: Pick<EventBody, 'laboratoryId' | 'laboratory'>) {
+async function resolveLaboratory(body: Pick<EventBody, 'laboratoryId' | 'laboratory' | 'laboratoryOther'>) {
+  if (body.laboratoryOther) return null
   if (body.laboratoryId) return prisma.laboratory.findUnique({ where: { id: body.laboratoryId } })
   if (!body.laboratory) return null
   const m = body.laboratory.match(/\(([^)]+)\)\s*$/)
@@ -234,12 +245,18 @@ async function uniqueSlug(title: string, startDate: string) {
   return slug
 }
 
-function feeRows(fees: EventBody['fees']) {
+function feeRows(fees: EventBody['fees'], bounds?: EventBody['feeBounds']) {
   const defaults: Record<string, number> = { communicant: 8000, auditeur: 4000, etudiant: 2000, personnel: 3000 }
   const merged = { ...defaults, ...(fees ?? {}) }
   return Object.entries(merged)
     .filter(([k]) => categoryFromUi[k])
-    .map(([k, amount]) => ({ category: categoryFromUi[k], amount }))
+    .map(([k, amount]) => {
+      const b = bounds?.[k]
+      const min = b?.min ?? null
+      const max = b?.max ?? null
+      assertFeeBounds(amount, min, max)
+      return { category: categoryFromUi[k], amount, minAmount: min, maxAmount: max }
+    })
 }
 
 route(
@@ -258,11 +275,14 @@ route(
     requireRole(auth, 'ORGANIZER', 'LAB_DIRECTOR')
     const lab = await resolveLaboratory(body)
     const labScope = auth.scopes.find((s) => s.role === 'LAB_DIRECTOR')
+    if (body.laboratoryOther && !auth.roles.has('ORGANIZER') && !auth.roles.has('ADMIN') && labScope?.laboratoryId) {
+      throw forbidden('Un directeur de laboratoire propose des manifestations pour son laboratoire.')
+    }
     // Un directeur de laboratoire (N4) organise pour SON laboratoire.
     if (!auth.roles.has('ORGANIZER') && !auth.roles.has('ADMIN') && labScope?.laboratoryId && lab && lab.id !== labScope.laboratoryId) {
       throw forbidden('Vous ne pouvez proposer des manifestations que pour votre laboratoire.')
     }
-    const effectiveLab = lab ?? (labScope?.laboratoryId ? await prisma.laboratory.findUnique({ where: { id: labScope.laboratoryId } }) : null)
+    const effectiveLab = body.laboratoryOther ? null : lab ?? (labScope?.laboratoryId ? await prisma.laboratory.findUnique({ where: { id: labScope.laboratoryId } }) : null)
     const facultyId = effectiveLab?.facultyId ?? body.facultyId ?? auth.user.facultyId
     if (!facultyId) throw badRequest('Indiquez le laboratoire ou la faculté de rattachement.')
     const type = (eventTypeFromLabel[body.type] ?? body.type) as EventType
@@ -279,8 +299,9 @@ route(
           objectives: body.objectives,
           startDate: new Date(`${body.startDate}T00:00:00Z`),
           endDate: new Date(`${body.endDate}T00:00:00Z`),
+          endTime: body.endTime,
           location: body.location,
-          contactEmail: body.contactEmail ?? auth.user.email,
+          contactEmail: body.contactEmail ?? auth.user.email ?? '',
           isInternational: body.isInternational ?? type === 'INTERNATIONAL_CONFERENCE',
           cover: body.cover,
           organizerId: auth.user.id,
@@ -288,6 +309,7 @@ route(
           facultyId,
           departmentId: body.departmentId ?? effectiveLab?.departmentId ?? auth.user.departmentId,
           laboratoryId: effectiveLab?.id,
+          laboratoryOther: body.laboratoryOther || null,
           budgetRequested: body.budget,
           status,
           organizingCommittee: body.organizingCommittee ?? [],
@@ -297,7 +319,7 @@ route(
           notificationDate: optDate.parse(body.notificationDate),
           registrationDeadline: optDate.parse(body.registrationDeadline),
           themes: { create: body.themes.map((name, i) => ({ name, nameEn: body.themesEn?.[i] || null, position: i })) },
-          fees: { create: feeRows(body.fees) },
+          fees: { create: feeRows(body.fees, body.feeBounds) },
           criteria: { create: DEFAULT_CRITERIA.map((c, i) => ({ ...c, position: i })) },
         },
       })
@@ -349,12 +371,14 @@ route(
           objectives: body.objectives,
           startDate: new Date(`${body.startDate}T00:00:00Z`),
           endDate: new Date(`${body.endDate}T00:00:00Z`),
+          endTime: body.endTime,
           location: body.location,
           contactEmail: body.contactEmail ?? undefined,
           isInternational: body.isInternational,
           cover: body.cover,
           responsibleName: body.responsible,
-          laboratoryId: approved ? undefined : (lab?.id ?? ev.laboratoryId),
+          laboratoryId: approved ? undefined : body.laboratoryOther ? null : (lab?.id ?? ev.laboratoryId),
+          laboratoryOther: approved ? undefined : body.laboratoryOther || (lab ? null : ev.laboratoryOther),
           facultyId: approved ? undefined : (lab?.facultyId ?? ev.facultyId),
           budgetRequested: approved ? undefined : body.budget,
           organizingCommittee: body.organizingCommittee,
@@ -378,10 +402,10 @@ route(
         })
       }
       if (body.fees) {
-        for (const f of feeRows(body.fees)) {
+        for (const f of feeRows(body.fees, body.feeBounds)) {
           await tx.eventFee.upsert({
             where: { eventId_category: { eventId: ev.id, category: f.category } },
-            update: { amount: f.amount },
+            update: { amount: f.amount, minAmount: f.minAmount, maxAmount: f.maxAmount },
             create: { eventId: ev.id, ...f },
           })
         }

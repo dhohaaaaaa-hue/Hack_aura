@@ -47,7 +47,7 @@ export function AccommodationView() {
 // ───────────── Participant ─────────────
 
 function ParticipantAccommodation() {
-  const { registrations } = useApp()
+  const { myRegistrations: registrations } = useApp()
   const confirmed = registrations.filter((r) => r.status === 'payee' || r.status === 'confirmee')
   const { data: mine, reload } = useApi<Array<{ id: string; status: keyof typeof statusTone; rooms: number; checkIn: string; checkOut: string; accommodation: string; eventTitle: string; registrationRef: string; total: number }>>(
     '/accommodations/reservations/mine',

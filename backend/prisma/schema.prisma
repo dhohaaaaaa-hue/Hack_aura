@@ -96,9 +96,26 @@ enum RoleCode {
   PARTICIPANT // A1 — participant / doctorant / externe
 }
 
+/// Profil principal d'un compte, lu en base à la connexion (jamais fourni par le navigateur).
+enum AccountRole {
+  STUDENT // étudiant : connexion par matricule
+  TEACHER // enseignant-chercheur (organisateur)
+  LAB_DIRECTOR // N4
+  ATS // personnel ATS (accueil, présence)
+  DEAN_N2 // doyen
+  RECTORAT_N3 // rectorat
+  DEPARTMENT_N1 // chef de département
+  EXTERNAL // auteur, évaluateur ou participant extérieur
+  ADMIN
+}
+
 model User {
   id             String      @id @default(cuid())
-  email          String      @unique
+  role           AccountRole @default(EXTERNAL)
+  /// Matricule étudiant : année (4 chiffres) + 8 chiffres. Obligatoire pour un étudiant.
+  matricule      String?     @unique
+  /// Obligatoire pour le personnel et les comptes externes.
+  email          String?     @unique
   passwordHash   String
   firstName      String
   lastName       String
@@ -113,6 +130,7 @@ model User {
   department     Department? @relation(fields: [departmentId], references: [id])
   laboratoryId   String?
   laboratory     Laboratory? @relation(fields: [laboratoryId], references: [id])
+  affiliation    String?
   expertise      String[]    @default([])
   isActive       Boolean     @default(true)
   lastLoginAt    DateTime?
@@ -226,6 +244,11 @@ model Event {
   department           Department? @relation(fields: [departmentId], references: [id])
   laboratoryId         String?
   laboratory           Laboratory? @relation(fields: [laboratoryId], references: [id])
+  /// Structure organisatrice saisie librement (« Autre ») quand elle n'est pas dans la liste.
+  laboratoryOther      String?
+  /// Heure de fin de la dernière journée (HH:MM, heure locale de la manifestation).
+  endTime              String      @default("18:00")
+  timezone             String      @default("Africa/Algiers")
   budgetRequested      Decimal     @db.Decimal(14, 2)
   budgetAllocated      Decimal?    @db.Decimal(14, 2) // validé par N3
   budgetCode           String?     @unique // attribué par N3
@@ -292,6 +315,9 @@ model EventFee {
   event    Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
   category ParticipantCategory
   amount   Decimal             @db.Decimal(12, 2)
+  /// Bornes du tarif négociable (multiples de 10 DA). Nulles : tarif fixe.
+  minAmount Decimal?           @db.Decimal(12, 2)
+  maxAmount Decimal?           @db.Decimal(12, 2)
 
   @@unique([eventId, category])
 }
@@ -564,6 +590,13 @@ model Registration {
   phone         String?
   institution   String
   category      ParticipantCategory
+  /// Tarif de base de la catégorie au moment de l'inscription.
+  basePrice     Decimal             @db.Decimal(12, 2)
+  /// Tarif négocié retenu (multiple de 10, dans les bornes de la catégorie).
+  negotiatedPrice Decimal           @db.Decimal(12, 2)
+  /// negotiatedPrice − basePrice
+  priceDelta    Decimal             @db.Decimal(12, 2) @default(0)
+  /// Montant à payer = tarif négocié.
   amount        Decimal             @db.Decimal(12, 2)
   status        RegistrationStatus  @default(PENDING_PAYMENT)
   badgeNumber   String              @unique // numéro d'identification imprimé sur le badge

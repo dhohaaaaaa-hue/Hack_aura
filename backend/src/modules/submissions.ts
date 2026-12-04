@@ -42,7 +42,7 @@ type Relation = 'evaluator' | 'author' | 'committee'
 async function relationTo(auth: AuthContext, s: SubmissionWithAll): Promise<Relation | null> {
   // Priorité au rôle d'évaluateur : un évaluateur assigné reçoit TOUJOURS la vue anonymisée.
   if (s.assignments.some((a) => a.evaluatorId === auth.user.id && a.status !== 'DECLINED')) return 'evaluator'
-  if (s.submitterId === auth.user.id || s.authors.some((a) => a.email.toLowerCase() === auth.user.email.toLowerCase())) return 'author'
+  if (s.submitterId === auth.user.id || s.authors.some((a) => !!auth.user.email && a.email.toLowerCase() === auth.user.email.toLowerCase())) return 'author'
   const ev = await prisma.event.findUniqueOrThrow({ where: { id: s.eventId } })
   if (canManageEvent(auth, ev)) return 'committee'
   const m = await prisma.committeeMember.findUnique({ where: { eventId_userId: { eventId: s.eventId, userId: auth.user.id } } })
@@ -245,7 +245,7 @@ route(
       )
     }
     const rows = await prisma.submission.findMany({
-      where: { OR: [{ submitterId: auth.user.id }, { authors: { some: { email: { equals: auth.user.email, mode: 'insensitive' } } } }], ...(query.eventId ? { eventId: query.eventId } : {}) },
+      where: { OR: [{ submitterId: auth.user.id }, ...(auth.user.email ? [{ authors: { some: { email: { equals: auth.user.email, mode: 'insensitive' as const } } } }] : [])], ...(query.eventId ? { eventId: query.eventId } : {}) },
       include: submissionInclude,
       orderBy: { createdAt: 'desc' },
     })

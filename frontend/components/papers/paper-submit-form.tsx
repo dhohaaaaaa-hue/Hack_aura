@@ -199,14 +199,10 @@ export function PaperSubmitForm() {
           <ul className="flex flex-col gap-2 text-sm leading-relaxed text-muted-foreground">
             <li>Le manuscrit doit être <strong className="text-foreground">anonymisé</strong> : évaluation en double aveugle.</li>
             {selected?.cfp?.instructions ? <li>{selected.cfp.instructions}</li> : <li>Format IEEE, 6 à 8 pages, en français ou en anglais.</li>}
-            <li>
-              Chaque communication est évaluée par {selected?.cfp?.reviewersPerSubmission ?? 2} membres du comité scientifique, sans conflit d’intérêts avec les auteurs.
-            </li>
             {selected?.cfp?.deadline && <li>Date limite : <strong className="text-foreground">{formatDate(selected.cfp.deadline)}</strong>.</li>}
           </ul>
         </div>
         {open.length === 0 && <DemoNotice label="Info">Aucun appel à communications n’est ouvert actuellement.</DemoNotice>}
-        <DemoNotice label="Info">Les métadonnées du PDF (auteur, sujet, mots-clés, XMP) sont effacées par le serveur avant transmission aux évaluateurs.</DemoNotice>
       </aside>
     </form>
   )

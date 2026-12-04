@@ -6,15 +6,32 @@ import { useState } from 'react'
 import { Eye, EyeOff, Loader2, LogIn } from 'lucide-react'
 import { toast } from 'sonner'
 import { SimpleSelect } from '@/components/shared/simple-select'
-import { DemoNotice } from '@/components/shared/page-blocks'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { errorMessage } from '@/lib/api'
-import { DEMO_PASSWORD, demoAccounts } from '@/lib/demo-accounts'
+import { DEMO_PASSWORD, demoAccounts, type LoginKind } from '@/lib/demo-accounts'
 import { roleLabels } from '@/lib/roles'
 import { useApp } from '@/lib/store'
+import { cn } from '@/lib/utils'
+
+/** Matricule étudiant : année (4 chiffres) + 8 chiffres. */
+const MATRICULE_RE = /^\d{12}$/
+
+export function validateIdentifier(kind: LoginKind, value: string): string | undefined {
+  const v = value.trim()
+  if (kind === 'etudiant') {
+    if (!v) return 'Saisissez votre matricule.'
+    if (!/^\d+$/.test(v)) return 'Le matricule ne contient que des chiffres.'
+    if (!MATRICULE_RE.test(v)) return `Le matricule comporte 12 chiffres : l’année (4 chiffres) suivie de 8 chiffres (${v.length}/12).`
+    const year = Number(v.slice(0, 4))
+    if (year < 1960 || year > new Date().getFullYear() + 1) return 'Les 4 premiers chiffres du matricule doivent correspondre à une année valide.'
+    return undefined
+  }
+  if (!/^\S+@\S+\.\S+$/.test(v)) return 'Veuillez saisir une adresse e-mail valide.'
+  return undefined
+}
 
 export function LoginForm() {
   const router = useRouter()
@@ -23,17 +40,19 @@ export function LoginForm() {
   const requested = params.get('role')
   const initial = Math.max(0, demoAccounts.findIndex((a) => a.role === requested))
   const [account, setAccount] = useState(requested ? String(initial) : '')
-  const [email, setEmail] = useState(requested ? demoAccounts[initial].email : '')
+  const [kind, setKind] = useState<LoginKind>(requested ? demoAccounts[initial].kind : 'personnel')
+  const [identifier, setIdentifier] = useState(requested ? demoAccounts[initial].identifier : '')
   const [password, setPassword] = useState(requested ? DEMO_PASSWORD : '')
   const [show, setShow] = useState(false)
-  const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({})
+  const [errors, setErrors] = useState<{ identifier?: string; password?: string; form?: string }>({})
   const [loading, setLoading] = useState(false)
 
   function onAccountChange(v: string) {
     setAccount(v)
     const a = demoAccounts[Number(v)]
     if (a) {
-      setEmail(a.email)
+      setKind(a.kind)
+      setIdentifier(a.identifier)
       setPassword(DEMO_PASSWORD)
       setErrors({})
     }
@@ -42,14 +61,15 @@ export function LoginForm() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     const next: typeof errors = {}
-    if (!/^\S+@\S+\.\S+$/.test(email)) next.email = 'Veuillez saisir une adresse e-mail valide.'
+    const idError = validateIdentifier(kind, identifier)
+    if (idError) next.identifier = idError
     if (password.length < 6) next.password = 'Le mot de passe doit contenir au moins 6 caractères.'
     setErrors(next)
     if (Object.keys(next).length) return
     setLoading(true)
     try {
-      const user = await login(email.trim(), password)
-      toast.success(`Bienvenue, ${user.name}`, { description: roleLabels[user.role] })
+      const user = await login(identifier.trim(), password)
+      toast.success(`Bienvenue, ${user.name}`, { description: user.accountRoleLabel ?? roleLabels[user.role] })
       const next = params.get('next')
       // Redirection interne uniquement (pas de redirection ouverte)
       router.push(next && next.startsWith('/') && !next.startsWith('//') ? next : '/espace')
@@ -72,18 +92,48 @@ export function LoginForm() {
         />
       </div>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="email">Adresse e-mail institutionnelle</Label>
+        <span id="kind-label" className="text-sm font-medium">Je suis</span>
+        <div role="radiogroup" aria-labelledby="kind-label" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+          {(['etudiant', 'personnel'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={kind === k}
+              onClick={() => {
+                if (k === kind) return
+                setKind(k)
+                setIdentifier('')
+                setAccount('')
+                setErrors({})
+              }}
+              className={cn(
+                'h-9 rounded-md text-sm font-medium transition-colors',
+                kind === k ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {k === 'etudiant' ? 'Étudiant' : 'Personnel'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="identifier">{kind === 'etudiant' ? 'Matricule' : 'Adresse e-mail'}</Label>
         <Input
-          id="email"
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          aria-invalid={!!errors.email}
-          aria-describedby={errors.email ? 'email-error' : undefined}
+          id="identifier"
+          name={kind === 'etudiant' ? 'matricule' : 'email'}
+          type={kind === 'etudiant' ? 'text' : 'email'}
+          inputMode={kind === 'etudiant' ? 'numeric' : 'email'}
+          autoComplete="username"
+          maxLength={kind === 'etudiant' ? 12 : 160}
+          placeholder={kind === 'etudiant' ? '202312345678' : undefined}
+          value={identifier}
+          onChange={(e) => setIdentifier(kind === 'etudiant' ? e.target.value.replace(/\s/g, '') : e.target.value)}
+          aria-invalid={!!errors.identifier}
+          aria-describedby={errors.identifier ? 'identifier-error' : undefined}
           className="h-10"
         />
-        {errors.email && <p id="email-error" className="text-xs text-destructive">{errors.email}</p>}
+        {errors.identifier && <p id="identifier-error" className="text-xs text-destructive">{errors.identifier}</p>}
       </div>
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
@@ -127,10 +177,6 @@ export function LoginForm() {
         {loading ? <Loader2 className="animate-spin" aria-hidden /> : <LogIn aria-hidden />}
         {loading ? 'Connexion…' : 'Se connecter'}
       </Button>
-      <DemoNotice>
-        Les comptes de démonstration utilisent le mot de passe <strong>{DEMO_PASSWORD}</strong>. Vos rôles (auteur, évaluateur…) sont
-        attribués par le serveur selon les manifestations auxquelles vous participez.
-      </DemoNotice>
       <p className="text-center text-sm text-muted-foreground">
         Pas encore de compte&nbsp;?{' '}
         <Link href="/inscription" className="font-medium text-primary hover:underline">Créer un compte</Link>
