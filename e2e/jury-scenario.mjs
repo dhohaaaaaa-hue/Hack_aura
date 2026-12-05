@@ -210,15 +210,14 @@ async function main() {
     return 'avis téléchargé, demande acceptée et transmise au Rectorat'
   })
 
-  await step('4. Le Rectorat valide définitivement, fixe le budget et attribue un code budgétaire', () => P.r, async () => {
+  await step('4. Le Rectorat valide définitivement, fixe le budget (code budgétaire généré automatiquement)', () => P.r, async () => {
     rector = P.r = await actor('vrpg@univ-annaba.dz')
     await rector.goto(`${BASE}/espace/validations`)
     await rector.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Valider' }).click()
     await rector.locator('#decision-budget').fill('300000')
-    await rector.locator('#decision-code').fill(`BUD-2027-JE-${stamp}`)
     await rector.getByRole('button', { name: 'Confirmer la validation finale' }).click()
     await toast(rector, 'Validée')
-    return `budget 300 000 DA, code BUD-2027-JE-${stamp}`
+    return 'budget 300 000 DA, code budgétaire attribué automatiquement'
   })
 
   await step('5. La page publique devient accessible sans compte', () => P.g, async () => {
