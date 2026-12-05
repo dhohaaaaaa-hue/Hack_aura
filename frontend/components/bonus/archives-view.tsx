@@ -2,7 +2,7 @@
 
 import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
-import { Archive, BookOpen, Download, FileText, Fingerprint, Library, Loader2, Upload } from 'lucide-react'
+import { Archive, BellRing, BookOpen, Check, Download, FileText, Fingerprint, Library, Loader2, Send, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, PageHeader, SectionCard } from '@/components/shared/page-blocks'
 import { SimpleSelect } from '@/components/shared/simple-select'
@@ -23,8 +23,58 @@ interface ProceedingsData {
   deposits: Array<{ target: string; status: string; externalRef: string | null; createdAt: string; simulated: boolean }>
 }
 
+interface ClosureData {
+  finalVersions: { received: number; expected: number; lastAt: string | null; lastReminderAt: string | null }
+  steps: Array<{ key: string; label: string; done: boolean; at: string | null }>
+}
+
+const stamp = (iso: string) =>
+  new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** W4 — Clôture : étapes franchies, en cours et à venir, chacune horodatée (CDC § 5). */
+function ClosureTimeline({ data }: { data: ClosureData }) {
+  const current = data.steps.findIndex((s) => !s.done)
+  return (
+    <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" aria-label="Clôture de la manifestation">
+      {data.steps.map((s, i) => {
+        const state = s.done ? 'done' : i === current ? 'current' : 'todo'
+        return (
+          <li key={s.key} className="flex items-start gap-3">
+            <span
+              className={
+                'flex size-8 shrink-0 items-center justify-center rounded-full border-2 text-xs font-semibold ' +
+                (state === 'done'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : state === 'current'
+                    ? 'border-primary bg-background text-primary ring-4 ring-primary/10'
+                    : 'border-border bg-background text-muted-foreground')
+              }
+              aria-hidden
+            >
+              {state === 'done' ? <Check className="size-4" /> : i + 1}
+            </span>
+            <div className="text-sm">
+              <p className={state === 'todo' ? 'text-muted-foreground' : 'font-medium'}>{s.label}</p>
+              <p className="text-xs text-muted-foreground">
+                {s.done && s.at
+                  ? stamp(s.at)
+                  : s.key === 'final'
+                    ? `${data.finalVersions.received}/${data.finalVersions.expected} reçue(s)`
+                    : state === 'current'
+                      ? 'En cours'
+                      : 'À venir'}
+              </p>
+              <span className="sr-only">{state === 'done' ? 'Étape franchie' : state === 'current' ? 'Étape en cours' : 'Étape à venir'}</span>
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 export function ArchivesView() {
-  const { events } = useApp()
+  const { events, user } = useApp()
   const params = useSearchParams()
   const today = new Date().toISOString().slice(0, 10)
   const approved = events.filter((e) => e.status === 'validee').sort((a, b) => b.startDate.localeCompare(a.startDate))
@@ -32,7 +82,9 @@ export function ArchivesView() {
   const eventId = chosen || approved.find((e) => e.papersCount > 0 && e.startDate <= today)?.id || approved[0]?.id || ''
   const event = approved.find((e) => e.id === eventId)
   const canEdit = !!event?.permissions?.canManageCommittee
+  const canSeeReport = canEdit || user?.role === 'doyen' || user?.role === 'rectorat'
   const { data, reload } = useApi<ProceedingsData>(eventId ? `/events/${eventId}/proceedings` : null)
+  const closure = useApi<ClosureData>(eventId && canSeeReport ? `/events/${eventId}/closure` : null)
   const [busy, setBusy] = useState<string | null>(null)
   const [prefix, setPrefix] = useState('10.99999')
   const [isbn, setIsbn] = useState('')
@@ -42,7 +94,7 @@ export function ArchivesView() {
     try {
       await fn()
       toast.success(ok)
-      await reload()
+      await Promise.all([reload(), closure.reload()])
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {
@@ -67,6 +119,26 @@ export function ArchivesView() {
         description="Actes PDF avec table des matières, métadonnées bibliographiques, DOI et dépôts dans les archives nationales."
         actions={<SimpleSelect value={eventId} onChange={setChosen} ariaLabel="Manifestation" className="w-80" options={approved.map((e) => ({ value: e.id, label: e.title }))} />}
       />
+      {closure.data && (
+        <SectionCard
+          title="Clôture de la manifestation"
+          description="Versions définitives, livre d’actes, archivage BIB, transmission ASJP et rapport final"
+          className="mb-6"
+          actions={
+            canEdit && closure.data.finalVersions.received < closure.data.finalVersions.expected ? (
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => action('remind', () => apiFetch(`/events/${eventId}/final-versions/remind`, { body: {} }), 'Auteurs relancés')}>
+                {busy === 'remind' ? <Loader2 className="animate-spin" aria-hidden /> : <BellRing aria-hidden />}
+                Relancer les auteurs
+              </Button>
+            ) : undefined
+          }
+        >
+          <ClosureTimeline data={closure.data} />
+          {closure.data.finalVersions.lastReminderAt && (
+            <p className="mt-3 text-xs text-muted-foreground">Dernière relance des auteurs : {stamp(closure.data.finalVersions.lastReminderAt)}</p>
+          )}
+        </SectionCard>
+      )}
       <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <SectionCard title="Communications acceptées" description={`${data?.papers.length ?? 0} communication(s) retenue(s) pour les actes`}>
           {!data || data.papers.length === 0 ? (
@@ -156,10 +228,20 @@ export function ArchivesView() {
                       Déposer {target === 'bib' ? 'BIB' : 'ASJP'}
                     </Button>
                   ))}
+                </div>
+              )}
+              {canSeeReport && (
+                <div className="flex flex-wrap gap-2 border-t pt-3">
                   <Button size="sm" variant="ghost" onClick={() => dl(`/events/${eventId}/final-report`, `rapport-final-${event?.slug}.pdf`)}>
                     <FileText aria-hidden />
                     Rapport final
                   </Button>
+                  {canEdit && (
+                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => action('report', () => apiFetch(`/events/${eventId}/final-report/send`, { body: {} }), 'Rapport final envoyé au doyen et au Rectorat')}>
+                      {busy === 'report' ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
+                      Envoyer au doyen et au Rectorat
+                    </Button>
+                  )}
                 </div>
               )}
             </div>

@@ -457,13 +457,104 @@ route(
   },
 )
 
+// ─── W4 — Clôture : suivi horodaté, relance des versions définitives, envoi du rapport final ───
+
+function canSeeFinalReport(auth: AuthContext, ev: Awaited<ReturnType<typeof loadEventOr404>>) {
+  return canManageEvent(auth, ev) || hasRole(auth, 'RECTORATE') || auth.scopes.some((s) => s.role === 'DEAN' && s.facultyId === ev.facultyId)
+}
+
+route(
+  bonusRouter,
+  '/events',
+  { method: 'get', path: '/:id/closure', tags: ['M7 · Actes'], summary: 'W4 — Suivi de la clôture (étapes horodatées)', auth: true },
+  async ({ auth, params }) => {
+    const ev = await loadEventOr404(params.id)
+    const m = await prisma.committeeMember.findUnique({ where: { eventId_userId: { eventId: ev.id, userId: auth.user.id } } })
+    if (!canSeeFinalReport(auth, ev) && m?.role !== 'PRESIDENT') throw forbidden()
+    const [papers, proc, deposits, sent, reminded] = await Promise.all([
+      acceptedPapers(ev.id),
+      prisma.proceedings.findUnique({ where: { eventId: ev.id } }),
+      prisma.archiveDeposit.findMany({ where: { eventId: ev.id } }),
+      prisma.auditLog.findFirst({ where: { entity: 'event', entityId: ev.id, action: 'final_report.send' }, orderBy: { createdAt: 'desc' } }),
+      prisma.auditLog.findFirst({ where: { entity: 'event', entityId: ev.id, action: 'final_versions.remind' }, orderBy: { createdAt: 'desc' } }),
+    ])
+    const finals = papers.map((p) => p.files.find((f) => f.isFinal)).filter((f): f is NonNullable<typeof f> => !!f)
+    const lastFinal = finals.reduce<Date | null>((d, f) => (!d || f.createdAt > d ? f.createdAt : d), null)
+    const dep = (t: 'BIB' | 'ASJP') => deposits.find((d) => d.target === t && d.status === 'ACCEPTED')
+    const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null)
+    return {
+      finalVersions: { received: finals.length, expected: papers.length, lastAt: iso(lastFinal), lastReminderAt: iso(reminded?.createdAt) },
+      steps: [
+        { key: 'final', label: 'Versions définitives déposées', done: papers.length > 0 && finals.length === papers.length, at: papers.length > 0 && finals.length === papers.length ? iso(lastFinal) : null },
+        { key: 'proceedings', label: 'Livre d’actes généré', done: !!proc?.fileId, at: proc?.fileId ? iso(proc.generatedAt) : null },
+        { key: 'bib', label: 'Archivé dans BIB', done: !!dep('BIB'), at: iso(dep('BIB')?.createdAt) },
+        { key: 'asjp', label: 'Transmis à ASJP', done: !!dep('ASJP'), at: iso(dep('ASJP')?.createdAt) },
+        { key: 'report', label: 'Rapport final envoyé au doyen et au Rectorat', done: !!sent, at: iso(sent?.createdAt) },
+      ],
+    }
+  },
+)
+
+route(
+  bonusRouter,
+  '/events',
+  { method: 'post', path: '/:id/final-versions/remind', tags: ['M7 · Actes'], summary: 'W4 — Relancer les auteurs acceptés qui n’ont pas déposé leur version définitive', auth: true },
+  async ({ auth, params }) => {
+    const ev = await assertEditor(auth, params.id)
+    const missing = (await acceptedPapers(ev.id)).filter((p) => !p.files.some((f) => f.isFinal))
+    if (!missing.length) throw conflict('Toutes les versions définitives ont été déposées.')
+    const subs = await prisma.submission.findMany({ where: { id: { in: missing.map((p) => p.id) } }, select: { id: true, number: true, title: true, submitterId: true } })
+    for (const s of subs) {
+      await notify({
+        userId: s.submitterId,
+        eventId: ev.id,
+        type: 'submission.final_version_reminder',
+        title: `Version définitive attendue — ${s.number}`,
+        body: `Votre communication « ${s.title} » a été acceptée à ${ev.title}. Merci de déposer sa version définitive pour le livre d’actes.`,
+        href: `/espace/soumissions/${s.id}`,
+      })
+    }
+    await audit({ actorId: auth.user.id, action: 'final_versions.remind', entity: 'event', entityId: ev.id, metadata: { reminded: subs.length } })
+    return { reminded: subs.length }
+  },
+)
+
+route(
+  bonusRouter,
+  '/events',
+  { method: 'post', path: '/:id/final-report/send', tags: ['M7 · Actes'], summary: 'W4 — Envoyer le rapport final au doyen de la faculté et au Rectorat', auth: true },
+  async ({ auth, params }) => {
+    const ev = await assertEditor(auth, params.id)
+    const recipients = await prisma.userRole.findMany({
+      where: { OR: [{ role: 'RECTORATE' }, { role: 'DEAN', facultyId: ev.facultyId }] },
+      select: { userId: true },
+    })
+    const ids = [...new Set(recipients.map((r) => r.userId))]
+    if (!ids.length) throw unprocessable('Aucun doyen ni Rectorat trouvé pour cette manifestation.')
+    let doc = await prisma.generatedDocument.findFirst({ where: { eventId: ev.id, kind: 'FINAL_REPORT' } })
+    doc ??= await prisma.generatedDocument.create({ data: { kind: 'FINAL_REPORT', eventId: ev.id, verificationCode: verificationCode('RF') } })
+    for (const userId of ids) {
+      await notify({
+        userId,
+        eventId: ev.id,
+        type: 'event.final_report',
+        title: `Rapport final — ${ev.title}`,
+        body: `Le rapport final (bilan participatif, financier et scientifique) de « ${ev.title} » est disponible. Code de vérification : ${doc.verificationCode}.`,
+        href: `/espace/archives?event=${ev.id}`,
+      })
+    }
+    await audit({ actorId: auth.user.id, action: 'final_report.send', entity: 'event', entityId: ev.id, metadata: { recipients: ids.length } })
+    return { sent: ids.length, sentAt: new Date().toISOString() }
+  },
+)
+
 route(
   bonusRouter,
   '/events',
   { method: 'get', path: '/:id/final-report', tags: ['M7 · Actes'], summary: 'Rapport final scientifique et financier (PDF, généré automatiquement)', auth: true, produces: 'pdf' },
   async ({ auth, params, res }) => {
     const ev = await loadEventOr404(params.id)
-    if (!canManageEvent(auth, ev) && !hasRole(auth, 'RECTORATE') && !auth.scopes.some((s) => s.role === 'DEAN' && s.facultyId === ev.facultyId)) throw forbidden()
+    if (!canSeeFinalReport(auth, ev)) throw forbidden()
     const [subs, regs, themes, organizer] = await Promise.all([
       prisma.submission.findMany({ where: { eventId: ev.id, status: { not: 'WITHDRAWN' } }, include: { authors: true, assignments: { include: { evaluation: true } } } }),
       prisma.registration.findMany({ where: { eventId: ev.id, status: { not: 'CANCELLED' } }, include: { payment: true, attendances: true } }),
