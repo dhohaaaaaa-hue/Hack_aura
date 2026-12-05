@@ -14,6 +14,7 @@ import { isLocale } from '@/lib/i18n'
 import type { ParticipantCategory, ScientificEvent } from '@/lib/types'
 import { useApi } from '@/lib/use-api'
 import { cn } from '@/lib/utils'
+import { eventCover } from '@/lib/event-covers'
 
 
 export function PublicEventDetail({ id }: { id: string }) {
@@ -69,7 +70,7 @@ export function PublicEventDetail({ id }: { id: string }) {
   return (
     <article lang={locale}>
       <header className="relative isolate overflow-hidden bg-navy text-navy-foreground">
-        <Image src={event.cover || '/placeholder.svg'} alt="" fill priority sizes="100vw" className="-z-10 object-cover opacity-30" />
+        <Image src={eventCover(event)} alt="" fill priority sizes="100vw" className="-z-10 object-cover opacity-30" />
         <div className="absolute inset-0 -z-10 bg-navy/60" aria-hidden />
         <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-16 md:px-6 md:py-24">
           <nav aria-label={t.events} className="text-sm text-navy-foreground/70">

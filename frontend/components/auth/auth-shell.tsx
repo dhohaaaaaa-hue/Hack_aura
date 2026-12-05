@@ -25,7 +25,7 @@ export function AuthShell({ title, description, children }: { title: string; des
         <p className="text-center text-xs text-muted-foreground">© Université Badji Mokhtar – Annaba</p>
       </main>
       <aside className="relative hidden overflow-hidden bg-navy lg:block" aria-hidden>
-        <Image src="/images/campus-annaba.jpg" alt="" fill priority sizes="50vw" className="object-cover" />
+        <Image src="/images/connexion-campus.png" alt="" fill priority sizes="50vw" className="object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-navy via-navy/30 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 flex flex-col gap-4 p-12 text-navy-foreground">
           <span className="flex h-1.5 w-12 overflow-hidden rounded-full">
