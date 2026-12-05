@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowUpRight, CalendarDays, MapPin } from 'lucide-react'
 import { useLocale } from '@/components/i18n/locale-provider'
 import type { ScientificEvent } from '@/lib/types'
+import { eventCover } from '@/lib/event-covers'
 
 export function EventCard({ event }: { event: ScientificEvent }) {
   const { t, locale, date, range } = useLocale()
@@ -13,7 +14,7 @@ export function EventCard({ event }: { event: ScientificEvent }) {
     <article className="group relative flex flex-col overflow-hidden rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md">
       <div className="relative aspect-[16/9] overflow-hidden bg-muted">
         <Image
-          src={event.cover || '/placeholder.svg'}
+          src={eventCover(event)}
           alt=""
           fill
           sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"

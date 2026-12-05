@@ -45,7 +45,7 @@ export async function Hero() {
         <div className="relative">
           <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border bg-muted shadow-lg">
             <Image
-              src="/images/hero-conference.jpg"
+              src="/images/accueil-ubma.png"
               alt={h.imageAlt}
               fill
               priority
