@@ -363,10 +363,12 @@ route(
     if (body.submit) assertSubmissionWindow(body.startDate)
     const target = body.submit ? await submissionTarget(effectiveLab?.id ?? null, auth.user.id) : null
     const status: EventStatus = target?.status ?? 'DRAFT'
+    // Calculé hors transaction : la requête utilise le client global (sur Vercel, le pool est réduit).
+    const slug = await uniqueSlug(body.title, body.startDate)
     const ev = await prisma.$transaction(async (tx) => {
       const created = await tx.event.create({
         data: {
-          slug: await uniqueSlug(body.title, body.startDate),
+          slug,
           title: body.title,
           titleEn: body.titleEn,
           type,

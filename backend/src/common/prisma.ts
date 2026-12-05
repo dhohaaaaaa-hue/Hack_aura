@@ -21,7 +21,7 @@ export function pgOptions(url: string) {
     ssl = ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: false }
   }
   // Fonction serverless : une connexion par instance, le pooler Supabase mutualise
-  return { connectionString: u.toString(), ssl, max: config.onVercel ? 1 : 10 }
+  return { connectionString: u.toString(), ssl, max: config.onVercel ? 3 : 10 }
 }
 
 export const prisma = new PrismaClient({ adapter: new PrismaPg(pgOptions(config.databaseUrl)) })
