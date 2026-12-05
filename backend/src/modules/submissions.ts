@@ -133,7 +133,8 @@ route(
     const file = req.file
     if (!file) throw badRequest('Le manuscrit (PDF) est obligatoire.')
     if (!ev.acceptedFormats.includes('application/pdf') || !isPdf(file.buffer)) throw badRequest('Format refusé : seul un fichier PDF valide est accepté.')
-    if (file.size > ev.maxFileSizeMb * 1024 * 1024) throw badRequest(`Fichier trop volumineux (maximum ${ev.maxFileSizeMb} Mo).`)
+    const maxMb = Math.min(ev.maxFileSizeMb, config.maxUploadMb)
+    if (file.size > maxMb * 1024 * 1024) throw badRequest(`Fichier trop volumineux (maximum ${maxMb} Mo).`)
     const theme = body.themeId
       ? await prisma.eventTheme.findFirst({ where: { id: body.themeId, eventId: ev.id } })
       : await prisma.eventTheme.findFirst({ where: { eventId: ev.id, name: body.track ?? '' } })

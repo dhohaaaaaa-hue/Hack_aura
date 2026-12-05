@@ -46,6 +46,17 @@ export function createApp() {
   })
   const doc = openApiDocument()
   app.get('/api/openapi.json', (_req, res) => res.json(doc))
+  // Vercel Cron : tâches planifiées (rappels, attestations après clôture, paiements expirés).
+  // Vercel envoie « Authorization: Bearer <CRON_SECRET> » ; sans CRON_SECRET la route n'existe pas.
+  app.get('/api/internal/cron', async (req, res, next) => {
+    if (!config.cronSecret || req.get('authorization') !== `Bearer ${config.cronSecret}`) return next()
+    try {
+      const { runScheduledTasks } = await import('./scheduler.js')
+      res.json(await runScheduledTasks())
+    } catch (err) {
+      next(err)
+    }
+  })
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(doc, { customSiteTitle: 'API R6 — Manifestations scientifiques' }))
 
   const api = express.Router()

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { ApiError, apiFetch, errorMessage } from '@/lib/api'
+import { ApiError, apiFetch, errorMessage, MAX_UPLOAD_MB } from '@/lib/api'
 import { ProposalPdfActions } from './proposal-pdf-actions'
 import { categoryLabels, formatDate, formatDZD } from '@/lib/labels'
 import { useApp } from '@/lib/store'
@@ -496,7 +496,7 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                 >
                   <FileUp className="size-6 text-primary" aria-hidden />
                   <span className="text-sm font-medium">Cliquez pour ajouter des fichiers</span>
-                  <span className="text-xs text-muted-foreground">10 Mo maximum par fichier</span>
+                  <span className="text-xs text-muted-foreground">{MAX_UPLOAD_MB} Mo maximum par fichier</span>
                   <input
                     id="documents"
                     type="file"
@@ -505,9 +505,9 @@ export function EventForm({ initial }: { initial?: ScientificEvent }) {
                     className="sr-only"
                     onChange={(e) => {
                       const picked = Array.from(e.target.files ?? []).filter((f) => !form.files.some((x) => x.name === f.name))
-                      const tooBig = picked.find((f) => f.size > 10 * 1024 * 1024)
-                      if (tooBig) toast.error(`${tooBig.name} dépasse 10 Mo.`)
-                      setForm((f) => ({ ...f, files: [...f.files, ...picked.filter((x) => x.size <= 10 * 1024 * 1024)] }))
+                      const tooBig = picked.find((f) => f.size > MAX_UPLOAD_MB * 1024 * 1024)
+                      if (tooBig) toast.error(`${tooBig.name} dépasse ${MAX_UPLOAD_MB} Mo.`)
+                      setForm((f) => ({ ...f, files: [...f.files, ...picked.filter((x) => x.size <= MAX_UPLOAD_MB * 1024 * 1024)] }))
                       e.target.value = ''
                     }}
                   />

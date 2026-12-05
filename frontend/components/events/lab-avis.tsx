@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { SimpleSelect } from '@/components/shared/simple-select'
-import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
+import { apiFetch, downloadFile, errorMessage, MAX_UPLOAD_MB } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import type { LabOpinion, ScientificEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -88,7 +88,7 @@ export function AvisButton({ event, compact }: { event: ScientificEvent; compact
   async function send() {
     if (!file) return setError('Joignez le document d’avis signé (PDF).')
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setError('L’avis doit être un document PDF.')
-    if (file.size > 10 * 1024 * 1024) return setError('Le document dépasse 10 Mo.')
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return setError(`Le document dépasse ${MAX_UPLOAD_MB} Mo.`)
     if (opinion !== 'favorable' && comment.trim().length < 10) return setError('Un motif d’au moins 10 caractères est requis pour un avis réservé ou défavorable.')
     const form = new FormData()
     form.append('opinion', opinion)
@@ -129,7 +129,7 @@ export function AvisButton({ event, compact }: { event: ScientificEvent; compact
             <SimpleSelect id="avis-opinion" value={opinion} onChange={(v) => setOpinion(v || 'favorable')} options={opinionOptions} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="avis-file">Document d’avis (PDF, 10 Mo max.)</Label>
+            <Label htmlFor="avis-file">Document d’avis (PDF, {MAX_UPLOAD_MB} Mo max.)</Label>
             <input ref={input} id="avis-file" type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError('') }} />
             <Button type="button" variant="outline" className="h-10 justify-start" onClick={() => input.current?.click()}>
               <Upload aria-hidden />

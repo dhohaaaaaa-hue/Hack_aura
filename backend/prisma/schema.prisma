@@ -753,6 +753,15 @@ model StoredFile {
   anonymizedOf  SubmissionFile?    @relation("AnonymizedFile")
   document      GeneratedDocument?
   proceedings   Proceedings?
+  blob          FileBlob?
+}
+
+/// Contenu d'un fichier stocké en base (STORAGE_DRIVER=db : Supabase / Vercel, dont le disque est éphémère).
+model FileBlob {
+  storageKey String     @id
+  file       StoredFile @relation(fields: [storageKey], references: [storageKey], onDelete: Cascade)
+  data       Bytes
+  createdAt  DateTime   @default(now())
 }
 
 // ───────────────────────────── Notifications & audit ─────────────────────────────

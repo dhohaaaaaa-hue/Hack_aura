@@ -5,7 +5,8 @@ import { config } from '../config.js'
 import { prisma, type Db } from './prisma.js'
 
 /**
- * Stockage de fichiers privé (disque local / volume Docker). Les fichiers ne sont jamais
+ * Stockage de fichiers privé : disque local / volume Docker (« disk »), ou table FileBlob de PostgreSQL
+ * (« db », par défaut sur Vercel dont le disque est éphémère). Les fichiers ne sont jamais
  * exposés par une URL statique : ils sont servis uniquement par des routes qui vérifient les droits.
  */
 const root = () => path.resolve(config.storageDir)
@@ -23,10 +24,12 @@ export async function saveFile(
   const sha = crypto.createHash('sha256').update(input.buffer).digest('hex')
   const ext = path.extname(input.originalName).toLowerCase().replace(/[^.a-z0-9]/g, '') || '.bin'
   const key = `${input.folder}/${new Date().getFullYear()}/${crypto.randomUUID()}${ext}`
-  const full = keyPath(key)
-  await fs.mkdir(path.dirname(full), { recursive: true })
-  await fs.writeFile(full, input.buffer, { mode: 0o600 })
-  return db.storedFile.create({
+  if (config.storageDriver === 'disk') {
+    const full = keyPath(key)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, input.buffer, { mode: 0o600 })
+  }
+  const stored = await db.storedFile.create({
     data: {
       storageKey: key,
       originalName: input.originalName.slice(0, 200),
@@ -36,9 +39,16 @@ export async function saveFile(
       ownerId: input.ownerId ?? null,
     },
   })
+  if (config.storageDriver === 'db') await db.fileBlob.create({ data: { storageKey: key, data: new Uint8Array(input.buffer) } })
+  return stored
 }
 
 export async function readFile(storageKey: string) {
+  if (config.storageDriver === 'db') {
+    const blob = await prisma.fileBlob.findUnique({ where: { storageKey } })
+    if (blob) return Buffer.from(blob.data)
+    // Fichier antérieur au passage en base : on tente encore le disque
+  }
   return fs.readFile(keyPath(storageKey))
 }
 

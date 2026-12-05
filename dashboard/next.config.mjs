@@ -1,6 +1,7 @@
 import { securityHeaders } from './security-headers.mjs'
 
 /** @type {import('next').NextConfig} */
+if (process.env.VERCEL && !process.env.BACKEND_URL) throw new Error('Vercel : définissez la variable BACKEND_URL (adresse du projet Vercel de l’API, ex. https://r6-api.vercel.app)')
 const backendUrl = (process.env.BACKEND_URL ?? 'http://localhost:4000').replace(/\/$/, '')
 
 /**

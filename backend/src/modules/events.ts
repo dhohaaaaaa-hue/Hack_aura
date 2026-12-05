@@ -22,6 +22,7 @@ import {
   visibleEventsWhere,
 } from '../common/permissions.js'
 import { prisma } from '../common/prisma.js'
+import { config } from '../config.js'
 import {
   categoryFromUi,
   eventInclude,
@@ -907,7 +908,7 @@ route(
 
 // ─────────────────────────── Pièces justificatives ───────────────────────────
 
-const docUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 5 } })
+const docUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: Math.min(10, config.maxUploadMb) * 1024 * 1024, files: 5 } })
 const DOC_TYPES = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -972,7 +973,7 @@ route(
 
 // ─────────────────────────── Avis du directeur de laboratoire ───────────────────────────
 
-const avisUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } })
+const avisUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: Math.min(10, config.maxUploadMb) * 1024 * 1024, files: 1 } })
 const AVIS_OPINIONS = { favorable: 'FAVORABLE', reserve: 'RESERVE', defavorable: 'DEFAVORABLE' } as const
 
 route(

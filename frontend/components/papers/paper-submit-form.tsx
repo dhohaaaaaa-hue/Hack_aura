@@ -12,7 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { errorMessage } from '@/lib/api'
+import { errorMessage, MAX_UPLOAD_MB } from '@/lib/api'
 import { formatDate } from '@/lib/labels'
 import { useApp } from '@/lib/store'
 import type { PaperAuthor } from '@/lib/types'
@@ -42,7 +42,7 @@ export function PaperSubmitForm() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(false)
   const selected = open.find((e) => e.id === eventId)
-  const maxMb = selected?.cfp?.maxFileSizeMb ?? 10
+  const maxMb = Math.min(selected?.cfp?.maxFileSizeMb ?? 10, MAX_UPLOAD_MB)
 
   function updateAuthor(i: number, k: keyof PaperAuthor, v: string) {
     setAuthors((a) => a.map((x, j) => (j === i ? { ...x, [k]: v } : x)))

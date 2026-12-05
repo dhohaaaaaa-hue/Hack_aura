@@ -5,6 +5,8 @@
  */
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? '/api'
+/** Taille maximale d'un fichier envoyé (Mo) : 4 sur Vercel (corps de requête limité à 4,5 Mo), 10 ailleurs. */
+export const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 10)
 
 export class ApiError extends Error {
   status: number
@@ -57,6 +59,7 @@ export async function apiFetch<T = unknown>(path: string, opts: RequestOptions =
   if (res.status === 204) return undefined as T
   const type = res.headers.get('content-type') ?? ''
   const data = type.includes('application/json') ? await res.json().catch(() => null) : null
+  if (res.status === 413) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `Fichier trop volumineux (maximum ${MAX_UPLOAD_MB} Mo).`)
   if (!res.ok) {
     const e = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error
     throw new ApiError(res.status, e?.code ?? 'HTTP_' + res.status, e?.message ?? `Erreur ${res.status}`, e?.details)
@@ -97,6 +100,7 @@ export async function downloadSigned(path: string, fallbackName: string, opts: {
 
 async function downloadFrom(href: string, fallbackName: string, init: RequestInit) {
   const res = await fetch(href, init)
+  if (res.status === 413) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `Fichier trop volumineux (maximum ${MAX_UPLOAD_MB} Mo).`)
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     throw new ApiError(res.status, data?.error?.code ?? 'HTTP_' + res.status, data?.error?.message ?? `Téléchargement impossible (${res.status}).`)
@@ -128,6 +132,7 @@ export interface Paged<T> {
  */
 export async function printFile(path: string) {
   const res = await fetch(fileUrl(path), { credentials: 'include', headers: { 'X-R6-Client': 'web' } })
+  if (res.status === 413) throw new ApiError(413, 'PAYLOAD_TOO_LARGE', `Fichier trop volumineux (maximum ${MAX_UPLOAD_MB} Mo).`)
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     throw new ApiError(res.status, data?.error?.code ?? 'HTTP_' + res.status, data?.error?.message ?? `Impression impossible (${res.status}).`)
