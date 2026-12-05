@@ -621,3 +621,29 @@ export async function proposalPdf(d: ProposalPdfData) {
   }
   return toBuffer(doc)
 }
+
+// ─────────────────────────── M1 — Avis du directeur de laboratoire ───────────────────────────
+
+/** Avis officiel du directeur de laboratoire, établi par la plateforme à partir de l'avis saisi en ligne. */
+export async function labAvisPdf(d: { event: string; eventDates: string; laboratory: string; organizer: string; director: string; opinion: string; comment?: string | null; issuedAt: Date }) {
+  const doc = create({ info: { Title: `Avis du directeur de laboratoire — ${d.event}` } })
+  letterhead(doc, fmtDate(d.issuedAt))
+  doc.font('bold').fontSize(16).fillColor(GREEN).text('AVIS DU DIRECTEUR DE LABORATOIRE', { align: 'center' })
+  doc.moveDown(1.2)
+  kv(doc, [
+    ['Manifestation', d.event],
+    ['Dates', d.eventDates],
+    ['Laboratoire', d.laboratory],
+    ['Organisateur', d.organizer],
+    ['Directeur du laboratoire', d.director],
+    ['Avis', d.opinion],
+  ])
+  doc.moveDown(0.8)
+  doc.font('bold').fontSize(11).fillColor(NAVY).text(d.comment ? 'Observations' : 'Observations : aucune.')
+  if (d.comment) doc.moveDown(0.3).font('regular').fontSize(10.5).fillColor(NAVY).text(d.comment, { align: 'justify' })
+  doc.moveDown(2)
+  doc.font('regular').fontSize(10).fillColor(NAVY).text(`Fait à Annaba, le ${fmtDate(d.issuedAt)}`, { align: 'right' })
+  doc.font('bold').text(d.director, { align: 'right' })
+  doc.font('regular').fontSize(9).fillColor(MUTED).text('Avis déposé en ligne sur la plateforme par le directeur du laboratoire (compte authentifié).', { align: 'right' })
+  return toBuffer(doc)
+}

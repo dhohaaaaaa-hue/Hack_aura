@@ -49,7 +49,6 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
   const [decision, setDecision] = useState<EventDecision | null>(null)
   const [comment, setComment] = useState('')
   const [budget, setBudget] = useState('')
-  const [budgetCode, setBudgetCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -76,7 +75,7 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
         decision,
         comment.trim(),
         isN3 && decision === 'valider'
-          ? { budgetAllocated: budget ? Number(budget) : undefined, budgetCode: budgetCode.trim() || undefined }
+          ? { budgetAllocated: budget ? Number(budget) : undefined }
           : undefined,
       )
       const fn = decision === 'refuser' ? toast.error : toast.success
@@ -84,7 +83,6 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
       setDecision(null)
       setComment('')
       setBudget('')
-      setBudgetCode('')
       setError('')
     } catch (err) {
       setError(errorMessage(err))
@@ -125,16 +123,10 @@ export function DecisionButtons({ event, compact }: { event: ScientificEvent; co
                 </DialogDescription>
               </DialogHeader>
               {isN3 && decision === 'valider' && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="decision-budget">Budget alloué (DA)</Label>
-                    <Input id="decision-budget" inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d.]/g, ''))} className="h-10" />
-                    <p className="text-xs text-muted-foreground">Demandé : {formatDZD(event.budget)}</p>
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="decision-code">Code budgétaire</Label>
-                    <Input id="decision-code" value={budgetCode} onChange={(e) => setBudgetCode(e.target.value)} placeholder="Généré automatiquement" className="h-10" />
-                  </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="decision-budget">Budget alloué (DA)</Label>
+                  <Input id="decision-budget" inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d.]/g, ''))} className="h-10" />
+                  <p className="text-xs text-muted-foreground">Demandé : {formatDZD(event.budget)}</p>
                 </div>
               )}
               <div className="flex flex-col gap-2">
