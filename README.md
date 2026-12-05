@@ -39,12 +39,16 @@ docker compose up --build
 
 Au premier démarrage, l’API applique les migrations puis charge le jeu de démonstration **si la base est vide** (les redémarrages suivants conservent les données). `SEED_DEMO_DATA=false` désactive ce chargement.
 
+## Déploiement Supabase + Vercel
+
+Base PostgreSQL sur Supabase (schéma complet : [`supabase/schema.sql`](supabase/schema.sql)), application en 3 projets Vercel (`backend`, `frontend`, `dashboard`), fichiers stockés dans la base. Pas à pas : [`supabase/README.md`](supabase/README.md).
+
 ## Mise en ligne gratuite (lien public)
 
 Le dépôt contient un Blueprint Render (`render.yaml`) : un service web gratuit qui regroupe le site, le tableau de bord et l’API (`Dockerfile.render`, démarrage par `deploy/start-all.sh`), et une base PostgreSQL gratuite.
 
 1. Créez un compte sur https://render.com avec votre compte GitHub et autorisez l’accès au dépôt.
-2. **New → Blueprint**, choisissez ce dépôt et la branche `r6-platform`, puis **Apply**.
+2. **New → Blueprint**, choisissez ce dépôt et la branche `main`, puis **Apply**.
 3. Au premier démarrage, l’API applique les migrations et charge les comptes de démonstration. L’adresse publique (`https://….onrender.com`) s’affiche en haut du service ; le tableau de bord est à `/dashboard`.
 
 Chaque `git push` sur la branche redéploie automatiquement à la même adresse. Plan gratuit : le service s’endort après 15 minutes sans visite (premier chargement ensuite d’environ une minute) et la base gratuite expire au bout de 30 jours. Le secret JWT est généré par Render ; aucun secret n’est dans le dépôt.

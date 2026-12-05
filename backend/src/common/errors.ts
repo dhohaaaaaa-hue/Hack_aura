@@ -2,6 +2,7 @@ import type { ErrorRequestHandler } from 'express'
 import { ZodError } from 'zod'
 import { Prisma } from '../generated/prisma/client.js'
 import { MulterError } from 'multer'
+import { config } from '../config.js'
 
 export class HttpError extends Error {
   constructor(
@@ -37,7 +38,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return
   }
   if (err instanceof MulterError) {
-    const message = err.code === 'LIMIT_FILE_SIZE' ? 'Fichier trop volumineux.' : `Téléversement refusé (${err.code}).`
+    const message = err.code === 'LIMIT_FILE_SIZE' ? `Fichier trop volumineux (maximum ${config.maxUploadMb >= 10 ? 10 : config.maxUploadMb} Mo).` : `Téléversement refusé (${err.code}).`
     res.status(400).json({ error: { code: 'UPLOAD_ERROR', message } })
     return
   }

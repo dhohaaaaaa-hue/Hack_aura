@@ -8,6 +8,10 @@ function required(name: string, fallback?: string): string {
 
 const isProd = process.env.NODE_ENV === 'production'
 const isTest = process.env.NODE_ENV === 'test'
+/** Hébergement serverless Vercel : disque éphémère, corps de requête limité à 4,5 Mo. */
+const onVercel = !!process.env.VERCEL
+/** Base Supabase : les fichiers vont en base, pour être lisibles depuis Vercel comme depuis un poste local. */
+const onSupabase = /supabase\.(co|com)(:\d+)?\//.test(process.env.DATABASE_URL ?? '')
 
 export const config = {
   env: process.env.NODE_ENV ?? 'development',
@@ -26,9 +30,14 @@ export const config = {
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:3000').split(',').map((s) => s.trim()).filter(Boolean),
   cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : isProd,
   storageDir: process.env.STORAGE_DIR ?? './storage',
-  maxUploadMb: Number(process.env.MAX_UPLOAD_MB ?? 15),
+  onVercel,
+  /** « db » : fichiers stockés dans PostgreSQL (Supabase, Vercel) ; « disk » : dossier local / volume Docker. */
+  storageDriver: (process.env.STORAGE_DRIVER ?? (onVercel || onSupabase ? 'db' : 'disk')) as 'db' | 'disk',
+  maxUploadMb: Number(process.env.MAX_UPLOAD_MB ?? (onVercel ? 4 : 15)),
+  /** Tâches planifiées appelées par Vercel Cron (GET /api/internal/cron, en-tête Authorization: Bearer CRON_SECRET). */
+  cronSecret: process.env.CRON_SECRET ?? '',
   /** Tentatives d'authentification échouées tolérées par IP sur 15 minutes (anti force brute). */
-  authFailureLimit: Number(process.env.AUTH_FAILURE_LIMIT ?? (isTest ? 1000 : 10)),
+  authFailureLimit: Number(process.env.AUTH_FAILURE_LIMIT ?? (isTest ? 1000 : onVercel ? 30 : 10)),
   smtp: {
     host: process.env.SMTP_HOST ?? '',
     port: Number(process.env.SMTP_PORT ?? 1025),
@@ -39,5 +48,5 @@ export const config = {
   },
   /** Passerelle de paiement simulée : délai avant que la passerelle « réponde ». */
   paymentSimulationDelayMs: Number(process.env.PAYMENT_SIMULATION_DELAY_MS ?? 0),
-  schedulerEnabled: process.env.SCHEDULER_ENABLED !== 'false' && !isTest,
+  schedulerEnabled: process.env.SCHEDULER_ENABLED !== 'false' && !isTest && !onVercel,
 }
