@@ -75,11 +75,11 @@ describe('Avis du directeur de laboratoire puis décision du doyen et du Rectora
     expect((await dean.post(`/api/events/${eventId}/validations`).send({ decision: 'valider', comment: '' })).status).toBe(409)
   })
 
-  it('3. contrôles : directeur d’un autre laboratoire refusé, PDF obligatoire, motif pour un avis réservé', async () => {
+  it('3. contrôles : directeur d’un autre laboratoire refusé, document PDF valide, motif pour un avis réservé', async () => {
     const other = await otherLabDirector.post(`/api/events/${eventId}/avis`).field('opinion', 'favorable').attach('file', avisPdf, { filename: 'avis.pdf', contentType: 'application/pdf' })
     expect(other.status).toBe(403)
-    const noFile = await labDirector.post(`/api/events/${eventId}/avis`).field('opinion', 'favorable')
-    expect(noFile.status).toBe(400)
+    const noFileNoReason = await labDirector.post(`/api/events/${eventId}/avis`).field('opinion', 'defavorable')
+    expect(noFileNoReason.status).toBe(400)
     const notPdf = await labDirector
       .post(`/api/events/${eventId}/avis`)
       .field('opinion', 'favorable')
@@ -172,6 +172,18 @@ describe('Avis du directeur de laboratoire puis décision du doyen et du Rectora
     const [org, dir] = await Promise.all([ACCOUNTS.organizer, ACCOUNTS.labDirector].map((email) => prisma.user.findUniqueOrThrow({ where: { email } })))
     expect(await prisma.notification.count({ where: { userId: org.id, eventId: id, type: 'event.reject' } })).toBe(1)
     expect(await prisma.notification.count({ where: { userId: dir.id, eventId: id, type: 'event.reject.info' } })).toBe(1)
+  })
+
+  it('8 bis. avis saisi sans document : la plateforme établit l’avis PDF, téléchargeable par le doyen', async () => {
+    const created = await organizer.post('/api/events').send(proposal(`${title} (sans PDF)`))
+    const id = created.body.id
+    const res = await labDirector.post(`/api/events/${id}/avis`).field('opinion', 'reserve').field('comment', 'Prévoir une salle plus grande pour les ateliers.')
+    expect(res.status).toBe(201)
+    expect(res.body.status).toBe('attente_n2')
+    expect(res.body.labOpinions[0]).toMatchObject({ opinion: 'reserve', fileName: expect.stringMatching(/^avis-directeur-.+\.pdf$/) })
+    const file = await dean.get(`/api/events/${id}/avis/${res.body.labOpinions[0].id}/file`).buffer(true).parse(binary as never)
+    expect(file.status).toBe(200)
+    expect((file.body as Buffer).subarray(0, 5).toString('latin1')).toBe('%PDF-')
   })
 
   it('9. le directeur de laboratoire qui organise lui-même passe directement au doyen', async () => {

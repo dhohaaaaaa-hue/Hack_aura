@@ -1,14 +1,14 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { FileCheck2, FileDown, Loader2, Upload } from 'lucide-react'
+import { useState } from 'react'
+import { FileCheck2, FileDown, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { SimpleSelect } from '@/components/shared/simple-select'
-import { apiFetch, downloadFile, errorMessage, MAX_UPLOAD_MB } from '@/lib/api'
+import { apiFetch, downloadFile, errorMessage } from '@/lib/api'
 import { useApp } from '@/lib/store'
 import type { LabOpinion, ScientificEvent } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -74,33 +74,26 @@ export function LabOpinionsList({ event, compact }: { event: ScientificEvent; co
   )
 }
 
-/** Dépôt de l'avis officiel (PDF signé) par le directeur du laboratoire porteur ; le dossier est ensuite transmis au doyen. */
+/** Avis du directeur du laboratoire porteur (sens + commentaire) ; la plateforme en établit le PDF, puis le dossier est transmis au doyen. */
 export function AvisButton({ event, compact }: { event: ScientificEvent; compact?: boolean }) {
   const { refreshEvents, refreshNotifications } = useApp()
   const [open, setOpen] = useState(false)
   const [opinion, setOpinion] = useState('favorable')
   const [comment, setComment] = useState('')
-  const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
 
   async function send() {
-    if (!file) return setError('Joignez le document d’avis signé (PDF).')
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setError('L’avis doit être un document PDF.')
-    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return setError(`Le document dépasse ${MAX_UPLOAD_MB} Mo.`)
     if (opinion !== 'favorable' && comment.trim().length < 10) return setError('Un motif d’au moins 10 caractères est requis pour un avis réservé ou défavorable.')
     const form = new FormData()
     form.append('opinion', opinion)
     form.append('comment', comment.trim())
-    form.append('file', file)
     setBusy(true)
     try {
       await apiFetch(`/events/${event.id}/avis`, { body: form })
       toast.success('Avis déposé', { description: 'Le dossier est transmis au doyen pour décision.' })
       setOpen(false)
       setComment('')
-      setFile(null)
       setError('')
       await Promise.all([refreshEvents(), refreshNotifications()])
     } catch (err) {
@@ -120,21 +113,11 @@ export function AvisButton({ event, compact }: { event: ScientificEvent; compact
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Avis du directeur de laboratoire</DialogTitle>
-            <DialogDescription>
-              « {event.title} » — joignez l’avis officiel signé (PDF). Il est versé au dossier, distinct de la proposition, puis le dossier est transmis au doyen.
-            </DialogDescription>
+            <DialogDescription>« {event.title} »</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
             <Label htmlFor="avis-opinion">Sens de l’avis</Label>
             <SimpleSelect id="avis-opinion" value={opinion} onChange={(v) => setOpinion(v || 'favorable')} options={opinionOptions} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="avis-file">Document d’avis (PDF, {MAX_UPLOAD_MB} Mo max.)</Label>
-            <input ref={input} id="avis-file" type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError('') }} />
-            <Button type="button" variant="outline" className="h-10 justify-start" onClick={() => input.current?.click()}>
-              <Upload aria-hidden />
-              <span className="truncate">{file ? file.name : 'Choisir le fichier PDF…'}</span>
-            </Button>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="avis-comment">{opinion === 'favorable' ? 'Commentaire (facultatif)' : 'Motif'}</Label>

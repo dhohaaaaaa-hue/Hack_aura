@@ -169,7 +169,7 @@ async function main() {
     return `statut : en attente de l’avis du directeur de laboratoire (id ${state.eventId})`
   })
 
-  await step('2 bis. Le directeur du laboratoire consulte le dossier et dépose son avis officiel (PDF)', () => P.l, async () => {
+  await step('2 bis. Le directeur du laboratoire consulte le dossier et dépose son avis (PDF établi par la plateforme)', () => P.l, async () => {
     const labDir = P.l = await actor('n.farah@univ-annaba.dz')
     // La grille d'évaluation n'apparaît pas dans l'espace du directeur de laboratoire
     await labDir.goto(`${BASE}/espace/manifestations/${state.eventId}`)
@@ -177,21 +177,12 @@ async function main() {
     if (await labDir.getByText('Grille d’évaluation').count()) throw new Error('la grille d’évaluation ne doit pas être proposée au directeur de laboratoire')
     await labDir.goto(`${BASE}/espace/validations`)
     await labDir.getByRole('row').filter({ hasText: TITLE }).getByRole('button', { name: 'Déposer l’avis' }).click()
-    const pdf = await new Promise((resolve) => {
-      const doc = new PDFDocument()
-      const chunks = []
-      doc.on('data', (c) => chunks.push(c))
-      doc.on('end', () => resolve(Buffer.concat(chunks)))
-      doc.text('Avis favorable du directeur du LRI.')
-      doc.end()
-    })
-    await labDir.locator('#avis-file').setInputFiles({ name: 'avis-directeur-LRI.pdf', mimeType: 'application/pdf', buffer: pdf })
     await labDir.locator('#avis-comment').fill('Journée en phase avec les axes du laboratoire.')
     await labDir.getByRole('button', { name: 'Déposer et transmettre au doyen' }).click()
     await toast(labDir, 'Avis déposé')
     await labDir.close()
     P.l = null
-    return 'avis favorable (PDF) versé au dossier, transmis au doyen'
+    return 'avis favorable versé au dossier (PDF établi par la plateforme), transmis au doyen'
   })
 
   await step('Bonus. Avis consultatif du chef de département', () => P.c, async () => {

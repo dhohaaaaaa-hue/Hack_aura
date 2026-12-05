@@ -8,7 +8,7 @@ import { audit } from '../common/audit.js'
 import { randomCode, slugify } from '../common/codes.js'
 import { badRequest, conflict, forbidden, HttpError, notFound, unprocessable } from '../common/errors.js'
 import { canSubmitBefore, latestSubmissionDate, localToday } from '../common/event-time.js'
-import { fmtDate, fmtRange, proposalPdf } from '../common/pdf.js'
+import { fmtDate, fmtRange, labAvisPdf, proposalPdf } from '../common/pdf.js'
 import { paginate, paged, paginationQuery, route } from '../common/http.js'
 import { notify, notifyMany } from '../common/notify.js'
 import {
@@ -1002,11 +1002,25 @@ route(
     if (!parsed.success) throw badRequest('Indiquez le sens de l’avis (favorable, avec réserves ou défavorable).')
     const { opinion, comment } = parsed.data
     if (opinion !== 'favorable' && comment.length < 10) throw badRequest('Un motif d’au moins 10 caractères est requis pour un avis réservé ou défavorable.')
-    const f = req.file as Express.Multer.File | undefined
-    if (!f) throw badRequest('Joignez le document d’avis signé (PDF).')
-    if (f.mimetype !== 'application/pdf' || f.buffer.subarray(0, 5).toString('latin1') !== '%PDF-')
-      throw badRequest('L’avis doit être un document PDF.')
     const label = avisLabel[AVIS_OPINIONS[opinion]]
+    // Le PDF signé est facultatif : sans document joint, la plateforme établit l'avis (PDF) à partir de la saisie.
+    let f = req.file as Express.Multer.File | undefined
+    if (f && (f.mimetype !== 'application/pdf' || f.buffer.subarray(0, 5).toString('latin1') !== '%PDF-'))
+      throw badRequest('L’avis doit être un document PDF.')
+    if (!f) {
+      const full = await prisma.event.findUniqueOrThrow({ where: { id: ev.id }, include: { laboratory: true, organizer: true } })
+      const buffer = await labAvisPdf({
+        event: full.title,
+        eventDates: fmtRange(full.startDate, full.endDate),
+        laboratory: full.laboratory ? `${full.laboratory.name} (${full.laboratory.acronym})` : '—',
+        organizer: full.responsibleName || fullName(full.organizer),
+        director: fullName(auth.user),
+        opinion: label,
+        comment: comment || null,
+        issuedAt: new Date(),
+      })
+      f = { buffer, originalname: `avis-directeur-${full.laboratory?.acronym ?? 'laboratoire'}.pdf`, mimetype: 'application/pdf' } as Express.Multer.File
+    }
     const stored = await saveFile({ buffer: f.buffer, originalName: f.originalname, mimeType: 'application/pdf', ownerId: auth.user.id, folder: 'event-avis' })
     await prisma.$transaction(async (tx) => {
       // Transition conditionnelle : un seul avis fait avancer le dossier (double envoi concurrent refusé)
