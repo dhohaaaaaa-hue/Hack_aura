@@ -112,6 +112,8 @@ export const roleNavigation: Record<Role, NavGroup[]> = {
       items: [
         { label: 'Demandes à accepter', href: '/espace/validations', icon: Gavel },
         { label: 'Toutes les manifestations', href: '/espace/manifestations', icon: CalendarRange },
+        // W4 : le rapport final est envoyé au doyen ; il le consulte ici.
+        { label: 'Actes & rapports finaux', href: '/espace/archives', icon: Library },
       ],
     },
   ],

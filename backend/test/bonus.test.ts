@@ -150,4 +150,41 @@ describe('M7 — actes, archivage BIB et ASJP simulés, rapport final (PO-01 à 
       expect((await (await login(who)).get(`/api/events/${ev.id}/final-report`)).status, who).toBe(403)
     }
   })
+
+  it('W4 — clôture horodatée, relance des versions définitives et envoi du rapport au doyen et au Rectorat', async () => {
+    const ev = await prisma.event.findUniqueOrThrow({ where: { slug: 'jsi-2026' } })
+    const organizer = await login(ACCOUNTS.organizer)
+
+    // Suivi : réservé à ceux qui pilotent ou reçoivent le rapport
+    const closure = await organizer.get(`/api/events/${ev.id}/closure`)
+    expect(closure.status).toBe(200)
+    expect(closure.body.steps.map((s: { key: string }) => s.key)).toEqual(['final', 'proceedings', 'bib', 'asjp', 'report'])
+    expect((await (await login(ACCOUNTS.dean)).get(`/api/events/${ev.id}/closure`)).status).toBe(200)
+    expect((await (await login(ACCOUNTS.author)).get(`/api/events/${ev.id}/closure`)).status).toBe(403)
+
+    // Relance : seuls les déposants sans version définitive sont notifiés
+    const missing = closure.body.finalVersions.expected - closure.body.finalVersions.received
+    const remind = await organizer.post(`/api/events/${ev.id}/final-versions/remind`).send({})
+    if (missing > 0) {
+      expect(remind.status).toBe(200)
+      expect(remind.body.reminded).toBe(missing)
+    } else {
+      expect(remind.status).toBe(409)
+    }
+    expect((await (await login(ACCOUNTS.author)).post(`/api/events/${ev.id}/final-versions/remind`).send({})).status).toBe(403)
+
+    // Envoi du rapport final : doyen de la faculté + Rectorat notifiés, étape horodatée
+    expect((await (await login(ACCOUNTS.dean)).post(`/api/events/${ev.id}/final-report/send`).send({})).status).toBe(403)
+    const before = await prisma.notification.count({ where: { eventId: ev.id, type: 'event.final_report' } })
+    const sent = await organizer.post(`/api/events/${ev.id}/final-report/send`).send({})
+    expect(sent.status).toBe(200)
+    expect(sent.body.sent).toBeGreaterThanOrEqual(2)
+    expect(await prisma.notification.count({ where: { eventId: ev.id, type: 'event.final_report' } })).toBe(before + sent.body.sent)
+    const deanUser = await prisma.user.findFirstOrThrow({ where: { email: ACCOUNTS.dean } })
+    expect(await prisma.notification.count({ where: { eventId: ev.id, type: 'event.final_report', userId: deanUser.id } })).toBeGreaterThan(0)
+    const after = await organizer.get(`/api/events/${ev.id}/closure`)
+    const report = after.body.steps.find((s: { key: string }) => s.key === 'report')
+    expect(report.done).toBe(true)
+    expect(Number.isNaN(Date.parse(report.at))).toBe(false)
+  })
 })

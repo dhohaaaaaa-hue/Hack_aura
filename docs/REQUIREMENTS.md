@@ -51,7 +51,8 @@ Note: W2 says assignment happens "at closure". The platform assigns as soon as a
 | PO-01 | Final versions and proceedings PDF with table of contents | ✅ | `bonus.ts` | `bonus.test.ts` (PDF generated from accepted papers, BibTeX with simulated DOIs) |
 | PO-02 | Archive proceedings in BIB (simulated API) | ✅ | `bonus.ts` | `bonus.test.ts` (refused before the PDF exists, then accepted, audited) |
 | PO-03 | Send proceedings to ASJP for indexing (simulated API) | ✅ | `bonus.ts` | `bonus.test.ts` |
-| PO-04 | Automatic final report (participation, financial, scientific) sent to N2 and N3 | ✅ | `dashboard.ts`, `bonus.ts` | `dashboard.test.ts`; `bonus.test.ts` (organizer, N2, N3 allowed; evaluator, author, ATS refused) |
+| PO-04 | Automatic final report (participation, financial, scientific) sent to N2 and N3 | ✅ | `dashboard.ts`, `bonus.ts` (`POST /events/{id}/final-report/send` notifies the dean of the faculty and the Rectorate, in-app + e-mail) | `dashboard.test.ts`; `bonus.test.ts` (organizer, N2, N3 allowed; evaluator, author, ATS refused; send notifies dean + Rectorate) |
+| W4 | Closure timeline: steps done / in progress / to come, each timestamped (final versions, proceedings, BIB, ASJP, report sent); reminder to accepted authors without a final version | ✅ | `bonus.ts` `GET /events/{id}/closure`, `POST /events/{id}/final-versions/remind`; `/espace/archives` | `bonus.test.ts` (W4 test) |
 
 ## Roles and access (§ 3)
 
